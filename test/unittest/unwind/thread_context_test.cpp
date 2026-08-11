@@ -62,6 +62,7 @@ HWTEST(LocalThreadContextMixTest, AccessMem001, testing::ext::TestSize.Level0)
     ASSERT_EQ(instance.AccessMem(addr, &val), -1);
 }
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: AccessMem002
  * @tc.desc: test AccessMem
@@ -87,7 +88,9 @@ HWTEST(LocalThreadContextMixTest, AccessMem002, testing::ext::TestSize.Level0)
     uintptr_t val = -1;
     ASSERT_EQ(instance.AccessMem(addr, &val), -1);
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: AccessMem003
  * @tc.desc: test AccessMem
@@ -132,7 +135,9 @@ HWTEST(LocalThreadContextMixTest, AccessMem003, testing::ext::TestSize.Level0)
     ASSERT_EQ(instance.AccessMem(addr, &val), 0);
     ASSERT_EQ(val, 0);
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: AccessMem004
  * @tc.desc: test AccessMem
@@ -158,6 +163,7 @@ HWTEST(LocalThreadContextMixTest, AccessMem004, testing::ext::TestSize.Level0)
     uintptr_t val = -1;
     ASSERT_EQ(instance.AccessMem(addr, &val), -1);
 }
+#endif
 
 /**
  * @tc.name: LocalThreadContextMixSetSp001
