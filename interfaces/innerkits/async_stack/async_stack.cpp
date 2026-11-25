@@ -19,11 +19,14 @@
 #include <pthread.h>
 #include <securec.h>
 #include <threads.h>
+#include <condition_variable>
 #include <mutex>
 #include <atomic>
 #include <cstdio>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
 
 #include "dfx_frame_formatter.h"
 #include "dfx_log.h"
@@ -301,14 +304,263 @@ extern "C" void ReleaseAsyncContext(uint64_t stackId)
     DfxAsyncContextManager::Instance()->RecycleAsyncContext(reinterpret_cast<DfxAsyncContext*>(stackId));
 }
 
+struct StackIdCacheEntry {
+    uint64_t pcHash;
+    uint64_t stackId;
+    uint32_t pcCount;
+    uint32_t firstPcLo;
+    uint32_t generation;
+};
+
+struct TlsCacheState {
+    StackIdCacheEntry* entries;
+    uint32_t mask;
+    UniqueStackTable* table;
+};
+
+static constexpr uint32_t MAIN_CACHE_SIZE = 4 * 1024 * 1024;
+static constexpr uint64_t FNV_OFFSET_BASIS = 14695981039346656037ULL;
+static constexpr uint64_t FNV_PRIME = 1099511628211ULL;
+
+static pthread_key_t g_cacheKey;
+static pthread_once_t g_cacheOnce = PTHREAD_ONCE_INIT;
+static std::atomic<bool> g_profilerCacheEnabled{false};
+static std::atomic<StackIdCacheEntry*> g_mainCacheEntries{nullptr};
+static std::atomic<bool> g_cacheKeyAvailable{false};
+static std::mutex g_cacheControlMutex;
+static std::condition_variable g_cacheIdleCv;
+static std::atomic<uint32_t> g_cacheActive{0};
+static std::atomic<bool> g_cacheReleaseOnIdle{false};
+static std::atomic<bool> g_cacheDisableWaiting{false};
+static thread_local uint32_t g_cacheAccessDepth = 0;
+static thread_local bool g_cacheInitializing = false;
+static constexpr uint32_t MAIN_CACHE_ENTRY_COUNT = MAIN_CACHE_SIZE / sizeof(StackIdCacheEntry);
+static_assert(MAIN_CACHE_ENTRY_COUNT * sizeof(StackIdCacheEntry) == MAIN_CACHE_SIZE,
+    "Main cache must contain a whole number of entries");
+static_assert((MAIN_CACHE_ENTRY_COUNT & (MAIN_CACHE_ENTRY_COUNT - 1)) == 0,
+    "Main cache entry count must be a power of two");
+
+static void ReleaseMainCachePages()
+{
+    auto* entries = g_mainCacheEntries.load(std::memory_order_acquire);
+    if (entries != nullptr && madvise(entries, MAIN_CACHE_SIZE, MADV_DONTNEED) != 0) {
+        DFXLOGW("Failed to release main thread stackId cache pages");
+    }
+}
+
+// Only the main thread enters here; nested entries share the outermost active epoch.
+static inline bool EnterCacheAccess()
+{
+    ++g_cacheAccessDepth;
+    g_cacheActive.store(1, std::memory_order_seq_cst);
+    return g_profilerCacheEnabled.load(std::memory_order_seq_cst);
+}
+
+static void NotifyCacheIdle()
+{
+    std::lock_guard<std::mutex> lock(g_cacheControlMutex);
+    if (g_cacheReleaseOnIdle.exchange(false, std::memory_order_seq_cst)) {
+        ReleaseMainCachePages();
+    }
+    g_cacheIdleCv.notify_all();
+}
+
+static inline void ExitCacheAccess()
+{
+    --g_cacheAccessDepth;
+    if (g_cacheAccessDepth != 0) {
+        return;
+    }
+    g_cacheActive.store(0, std::memory_order_seq_cst);
+    if (g_cacheReleaseOnIdle.load(std::memory_order_seq_cst) ||
+        g_cacheDisableWaiting.load(std::memory_order_seq_cst)) {
+        NotifyCacheIdle();
+    }
+}
+
+class CacheInitGuard {
+public:
+    CacheInitGuard()
+    {
+        g_cacheInitializing = true;
+    }
+
+    ~CacheInitGuard()
+    {
+        g_cacheInitializing = false;
+    }
+};
+
+static void DestroyCache(void* p)
+{
+    DfxSetProfilerCacheEnabled(false);
+    // The cache VMA remains valid until process exit, so another thread can safely madvise it.
+    munmap(p, sizeof(TlsCacheState));
+}
+
+static void InitCacheKey()
+{
+    if (pthread_key_create(&g_cacheKey, DestroyCache) == 0) {
+        g_cacheKeyAvailable.store(true, std::memory_order_release);
+    }
+}
+
+extern "C" void DfxSetProfilerCacheEnabled(bool enable)
+{
+    std::unique_lock<std::mutex> lock(g_cacheControlMutex);
+    if (enable) {
+        if (g_cacheReleaseOnIdle.load(std::memory_order_seq_cst) && g_cacheAccessDepth == 0) {
+            g_cacheDisableWaiting.store(true, std::memory_order_seq_cst);
+            g_cacheIdleCv.wait(lock, [] {
+                return g_cacheActive.load(std::memory_order_seq_cst) == 0;
+            });
+            g_cacheDisableWaiting.store(false, std::memory_order_seq_cst);
+            ReleaseMainCachePages();
+            g_cacheReleaseOnIdle.store(false, std::memory_order_seq_cst);
+        }
+        g_profilerCacheEnabled.store(true, std::memory_order_seq_cst);
+        return;
+    }
+    g_profilerCacheEnabled.store(false, std::memory_order_seq_cst);
+    if (g_cacheAccessDepth > 0) {
+        g_cacheReleaseOnIdle.store(true, std::memory_order_seq_cst);
+        return;
+    }
+    g_cacheDisableWaiting.store(true, std::memory_order_seq_cst);
+    g_cacheIdleCv.wait(lock, [] {
+        return g_cacheActive.load(std::memory_order_seq_cst) == 0;
+    });
+    g_cacheDisableWaiting.store(false, std::memory_order_seq_cst);
+    ReleaseMainCachePages();
+    g_cacheReleaseOnIdle.store(false, std::memory_order_seq_cst);
+}
+
+static void AllocateMainCacheEntries(TlsCacheState* state)
+{
+    void* entries = mmap(nullptr, MAIN_CACHE_SIZE, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (entries == MAP_FAILED) {
+        return;
+    }
+    state->entries = static_cast<StackIdCacheEntry*>(entries);
+    state->mask = MAIN_CACHE_ENTRY_COUNT - 1;
+    if (prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, entries, MAIN_CACHE_SIZE,
+        "main_thread_stack_id_cache") != 0) {
+        DFXLOGW("Failed to name main thread stackId cache");
+    }
+    g_mainCacheEntries.store(state->entries, std::memory_order_release);
+    if (!g_profilerCacheEnabled.load(std::memory_order_acquire)) {
+        ReleaseMainCachePages();
+    }
+}
+
+static bool IsMainThread()
+{
+    return getpid() == gettid();
+}
+
+static TlsCacheState* GetTlsCacheState()
+{
+    if (g_cacheInitializing) {
+        return nullptr;
+    }
+    pthread_once(&g_cacheOnce, InitCacheKey);
+    if (!g_cacheKeyAvailable.load(std::memory_order_acquire)) {
+        return nullptr;
+    }
+    CacheInitGuard initGuard;
+    auto* state = static_cast<TlsCacheState*>(pthread_getspecific(g_cacheKey));
+    if (state != nullptr) {
+        if (state->entries == nullptr) {
+            AllocateMainCacheEntries(state);
+        }
+        return state;
+    }
+    void* mem = mmap(nullptr, sizeof(TlsCacheState), PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mem == MAP_FAILED) {
+        return nullptr;
+    }
+    state = new (mem) TlsCacheState();
+    state->entries = nullptr;
+    state->mask = 0;
+    state->table = UniqueStackTable::Instance();
+    AllocateMainCacheEntries(state);
+    if (pthread_setspecific(g_cacheKey, state) != 0) {
+        ReleaseMainCachePages();
+        munmap(state, sizeof(TlsCacheState));
+        return nullptr;
+    }
+    return state;
+}
+
+static uint64_t PutPcsAndGetStackId(UniqueStackTable* table, const uintptr_t* pcs, size_t size)
+{
+    uint64_t stackId = 0;
+    auto stackIdPtr = reinterpret_cast<StackId*>(&stackId);
+    table->PutPcsInTable(stackIdPtr, pcs, size);
+    return stackId;
+}
+
+static uint64_t HashPcSequence(const uintptr_t* pcs, size_t size)
+{
+    uint64_t hash = FNV_OFFSET_BASIS;
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= pcs[i];
+        hash *= FNV_PRIME;
+    }
+    return hash;
+}
+
+static bool IsCacheEntryValid(const StackIdCacheEntry& entry, uint64_t hash, size_t size,
+    uint32_t firstPcLo, uint32_t generation)
+{
+    return entry.pcHash == hash && entry.pcCount == static_cast<uint32_t>(size) &&
+        entry.firstPcLo == firstPcLo && entry.generation == generation && entry.stackId != 0;
+}
+
+static uint64_t GetStackIdFromCache(TlsCacheState* state, const uintptr_t* pcs, size_t size)
+{
+    uint64_t hash = HashPcSequence(pcs, size);
+    uint32_t index = static_cast<uint32_t>(hash) & state->mask;
+    StackIdCacheEntry& entry = state->entries[index];
+    uint32_t generation = UniqueStackTable::GetGeneration();
+    uint32_t firstPcLo = static_cast<uint32_t>(pcs[0]);
+    if (IsCacheEntryValid(entry, hash, size, firstPcLo, generation)) {
+        return entry.stackId;
+    }
+    uint64_t stackId = PutPcsAndGetStackId(state->table, pcs, size);
+    if (stackId != 0) {
+        entry = {hash, stackId, static_cast<uint32_t>(size), firstPcLo, generation};
+    }
+    return stackId;
+}
+
+static uint64_t CollectStackByFpCached(const uintptr_t* pcs, size_t size)
+{
+    uint64_t stackId = 0;
+    if (!EnterCacheAccess()) {
+        stackId = PutPcsAndGetStackId(UniqueStackTable::Instance(), pcs, size);
+    } else {
+        TlsCacheState* state = GetTlsCacheState();
+        if (state == nullptr || state->entries == nullptr) {
+            stackId = PutPcsAndGetStackId(UniqueStackTable::Instance(), pcs, size);
+        } else {
+            stackId = GetStackIdFromCache(state, pcs, size);
+        }
+    }
+    ExitCacheAccess();
+    return stackId;
+}
+
 static inline uint64_t CollectStackByFp(void** pcArray, uint32_t depth)
 {
     size_t size = g_fpBacktrace->BacktraceFromFp(__builtin_frame_address(0), pcArray, depth, true);
-    uint64_t stackId = 0;
-    auto stackIdPtr = reinterpret_cast<StackId*>(&stackId);
     uintptr_t* pcs = reinterpret_cast<uintptr_t*>(pcArray);
-    UniqueStackTable::Instance()->PutPcsInTable(stackIdPtr, pcs, size);
-    return stackId;
+    if (g_profilerCacheEnabled.load(std::memory_order_acquire) && IsMainThread()) {
+        return CollectStackByFpCached(pcs, size);
+    }
+    return PutPcsAndGetStackId(UniqueStackTable::Instance(), pcs, size);
 }
 
 extern "C" uint64_t DfxCollectAsyncStack(uint64_t type)

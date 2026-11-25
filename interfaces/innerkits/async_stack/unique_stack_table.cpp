@@ -25,6 +25,7 @@
 #include <cmath>
 namespace OHOS {
 namespace HiviewDFX {
+std::atomic<uint32_t> UniqueStackTable::generation_{0};
 UniqueStackTable* UniqueStackTable::Instance()
 {
     static UniqueStackTable* instance = new UniqueStackTable();
@@ -75,6 +76,7 @@ bool UniqueStackTable::SwitchExternalBuffer(void* buffer, size_t size)
             snapshot_.reset();
             profilerInit_ = false;
             deconflictTimes_ = INIT_DECONFLICT_ALLOWED;
+            generation_.fetch_add(1, std::memory_order_release);
             return true;
         }
         return false;
@@ -119,6 +121,7 @@ bool UniqueStackTable::InitWithExternalBuffer(void* buffer, size_t size)
         stackTable_.totalNodes, stackTable_.availableNodes, stackTable_.availableIndex,
         stackTable_.hashStep, stackTable_.hashModulus);
     profilerInit_ = true;
+    generation_.fetch_add(1, std::memory_order_release);
     return true;
 }
 
@@ -170,6 +173,7 @@ bool UniqueStackTable::Resize()
     DFXLOGW("After resize, totalNodes_: %{public}u, availableNodes_: %{public}u, " \
         "availableIndex_: %{public}u hashStep_: %{public}" PRIu64 "",
         stackTable_.totalNodes, stackTable_.availableNodes, stackTable_.availableIndex, stackTable_.hashStep);
+    generation_.fetch_add(1, std::memory_order_release);
     return true;
 }
 
@@ -189,13 +193,15 @@ uint64_t UniqueStackTable::PutPcInSlot(uint64_t thisPc, uint64_t prevIdx)
     while (currentDeconflictTimes--) {
         Node* tableNode = (Node*)tableHead + curPcIdx;
 
-        // empty case
-        uint64_t expected = 0;
-        if (tableNode->CompareExchangeStrong(node.value, expected)) {
-            return curPcIdx;
+        uint64_t existing = __atomic_load_n(&tableNode->value, __ATOMIC_RELAXED);
+        if (existing == 0) {
+            uint64_t expected = 0;
+            if (tableNode->CompareExchangeStrong(node.value, expected)) {
+                return curPcIdx;
+            }
+            existing = expected;
         }
-        // already inserted
-        if (expected == node.value) {
+        if (existing == node.value) {
             return curPcIdx;
         }
 

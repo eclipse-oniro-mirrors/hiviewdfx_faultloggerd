@@ -16,6 +16,7 @@
 #define UNIQUE_STACK_TABLE_H
 
 #include <cinttypes>
+#include <atomic>
 #include <mutex>
 #include <shared_mutex>
 #include <memory>
@@ -158,6 +159,11 @@ public:
         return stackTable_.tableBufMMap != nullptr;
     }
 
+    static uint32_t GetGeneration()
+    {
+        return generation_.load(std::memory_order_acquire);
+    }
+
 private:
     Node* GetFrame(uint64_t stackId);
     uint64_t PutPcInSlot(uint64_t thisPc, uint64_t prevIdx);
@@ -167,6 +173,7 @@ private:
     StackTable stackTable_;
     std::unique_ptr<StackTable> snapshot_;
     bool profilerInit_ = false;
+    static std::atomic<uint32_t> generation_;
 };
 }
 }

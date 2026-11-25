@@ -196,6 +196,22 @@ HWTEST_F(StackTableTest, StackTableTest010, TestSize.Level2)
     ASSERT_EQ(ret, false);
     GTEST_LOG_(INFO) << "StackTableTest010: end.";
 }
+
+/**
+ * @tc.name: GenerationAfterExternalBufferInit
+ * @tc.desc: generation changes after the profiler table is initialized
+ * @tc.type: FUNC
+ */
+HWTEST_F(StackTableTest, GenerationAfterExternalBufferInit, TestSize.Level2)
+{
+    Node buf[BUF_LEN] = {};
+    UniqueStackTable stackTable;
+    uint32_t oldGeneration = UniqueStackTable::GetGeneration();
+    ASSERT_TRUE(stackTable.InitWithExternalBuffer(buf, sizeof(buf)));
+    EXPECT_EQ(UniqueStackTable::GetGeneration(), oldGeneration + 1);
+    ASSERT_TRUE(stackTable.SwitchExternalBuffer(nullptr, 0));
+}
+
 }
 } // namespace HiviewDFX
 } // namespace OHOS

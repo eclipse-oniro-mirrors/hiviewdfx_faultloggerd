@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -81,6 +82,85 @@ namespace HiviewDFX {
 #define LOG_DOMAIN 0xD002D11
 
 class AsyncStackTest : public testing::Test {};
+
+#if defined(__aarch64__)
+struct CacheVmaInfo {
+    unsigned long long start = 0;
+    unsigned long long end = 0;
+    unsigned long long rssKb = 0;
+};
+
+static constexpr int VMA_ADDRESS_FIELD_COUNT = 2;
+static constexpr int RSS_VALUE_FIELD_COUNT = 1;
+static constexpr size_t RSS_PREFIX_LENGTH = 4;
+
+static bool ReadMainCacheVmaInfo(CacheVmaInfo& info)
+{
+    std::ifstream smaps("/proc/self/smaps");
+    std::string line;
+    bool found = false;
+    while (std::getline(smaps, line)) {
+        unsigned long long start = 0;
+        unsigned long long end = 0;
+        if (line.find("main_thread_stack_id_cache") != std::string::npos &&
+            sscanf_s(line.c_str(), "%llx-%llx", &start, &end) == VMA_ADDRESS_FIELD_COUNT) {
+            info = {};
+            info.start = start;
+            info.end = end;
+            found = true;
+        } else if (found && line.compare(0, RSS_PREFIX_LENGTH, "Rss:") == 0) {
+            return sscanf_s(line.c_str(), "Rss: %llu", &info.rssKb) == RSS_VALUE_FIELD_COUNT;
+        }
+    }
+    return false;
+}
+
+bool IsNamedVmaVisible(const char* name)
+{
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    while (std::getline(maps, line)) {
+        if (line.find(name) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+using ForkTestFunc = int (*)();
+
+enum ProfilerCacheTestResult {
+    PROFILER_CACHE_TEST_OK = 0,
+    PROFILER_CACHE_INIT_FAILED,
+    PROFILER_CACHE_NOT_MAIN_THREAD,
+    PROFILER_CACHE_INITIAL_VMA_MISSING,
+    PROFILER_CACHE_INITIAL_SIZE_MISMATCH,
+    PROFILER_CACHE_INITIAL_RSS_ZERO,
+    PROFILER_CACHE_DISABLED_VMA_MISSING,
+    PROFILER_CACHE_DISABLED_ADDRESS_CHANGED,
+    PROFILER_CACHE_DISABLED_RSS_NOT_ZERO,
+    PROFILER_CACHE_REUSED_VMA_MISSING,
+    PROFILER_CACHE_REUSED_ADDRESS_CHANGED,
+    PROFILER_CACHE_REUSED_RSS_ZERO,
+    PROFILER_CACHE_DRAIN_VMA_MISSING,
+    PROFILER_CACHE_DRAIN_RSS_NOT_ZERO,
+    PROFILER_STACK_TABLE_VMA_MISSING,
+    PROFILER_CACHE_SMAPS_READ_FAILED,
+};
+
+void ExpectForkTestSuccess(ForkTestFunc func)
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        _exit(func());
+    }
+    ASSERT_GT(pid, 0);
+    int status = 0;
+    ASSERT_EQ(waitpid(pid, &status, 0), pid);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+#endif
 
 constexpr size_t BUFFER_SIZE = 64 * 1024;
 char *g_stackTrace = new (std::nothrow) char[BUFFER_SIZE];
@@ -227,6 +307,150 @@ HWTEST_F(AsyncStackTest, AsyncStackTest005, TestSize.Level2)
     DfxSetAsyncStackType(oldType);
 #endif
     GTEST_LOG_(INFO) << "AsyncStackTest005: end.";
+}
+
+#if defined(__aarch64__)
+int FinishProfilerCacheTest(uint64_t oldType, int result)
+{
+    DfxSetProfilerCacheEnabled(false);
+    DfxSetAsyncStackType(oldType);
+    return result;
+}
+
+int CheckInitialProfilerCacheVma(CacheVmaInfo& before)
+{
+    if (ReadMainCacheVmaInfo(before)) {
+        return PROFILER_CACHE_TEST_OK;
+    }
+    if (!IsNamedVmaVisible("async_stack_table")) {
+        return PROFILER_STACK_TABLE_VMA_MISSING;
+    }
+    if (IsNamedVmaVisible("main_thread_stack_id_cache")) {
+        return PROFILER_CACHE_SMAPS_READ_FAILED;
+    }
+    return PROFILER_CACHE_INITIAL_VMA_MISSING;
+}
+
+int CheckProfilerCacheDisableAndReuse(uint64_t oldType, const CacheVmaInfo& before, size_t depth)
+{
+    DfxSetProfilerCacheEnabled(false);
+    CacheVmaInfo disabled;
+    if (!ReadMainCacheVmaInfo(disabled)) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_DISABLED_VMA_MISSING);
+    }
+    if (disabled.start != before.start || disabled.end != before.end) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_DISABLED_ADDRESS_CHANGED);
+    }
+    if (disabled.rssKb != 0) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_DISABLED_RSS_NOT_ZERO);
+    }
+    DfxSetProfilerCacheEnabled(true);
+    (void)DfxCollectStackWithDepth(ASYNC_TYPE_LIBUV_QUEUE, depth);
+    CacheVmaInfo reused;
+    if (!ReadMainCacheVmaInfo(reused)) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_REUSED_VMA_MISSING);
+    }
+    if (reused.start != before.start || reused.end != before.end) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_REUSED_ADDRESS_CHANGED);
+    }
+    if (reused.rssKb == 0) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_REUSED_RSS_ZERO);
+    }
+    return FinishProfilerCacheTest(oldType, PROFILER_CACHE_TEST_OK);
+}
+
+int RunProfilerCacheMadviseAndReuse()
+{
+    DfxSetProfilerCacheEnabled(false);
+    if (getpid() != gettid()) {
+        return PROFILER_CACHE_NOT_MAIN_THREAD;
+    }
+    if (!DfxInitAsyncStack()) {
+        return PROFILER_CACHE_INIT_FAILED;
+    }
+    uint64_t oldType = DfxSetAsyncStackType(ASYNC_TYPE_LIBUV_QUEUE);
+    constexpr size_t depth = 10;
+    DfxSetProfilerCacheEnabled(true);
+    (void)DfxCollectStackWithDepth(ASYNC_TYPE_LIBUV_QUEUE, depth);
+    CacheVmaInfo before;
+    int initialResult = CheckInitialProfilerCacheVma(before);
+    if (initialResult != PROFILER_CACHE_TEST_OK) {
+        return FinishProfilerCacheTest(oldType, initialResult);
+    }
+    constexpr unsigned long long expectedCacheSize = 4ULL * 1024 * 1024;
+    if (before.end - before.start != expectedCacheSize) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_INITIAL_SIZE_MISMATCH);
+    }
+    if (before.rssKb == 0) {
+        return FinishProfilerCacheTest(oldType, PROFILER_CACHE_INITIAL_RSS_ZERO);
+    }
+    return CheckProfilerCacheDisableAndReuse(oldType, before, depth);
+}
+#endif
+
+/**
+ * @tc.name: ProfilerCacheMadviseAndReuse
+ * @tc.desc: disabling releases physical pages and re-enabling reuses the named mapping
+ * @tc.type: FUNC
+ */
+HWTEST_F(AsyncStackTest, ProfilerCacheMadviseAndReuse, TestSize.Level2)
+{
+#if defined(__aarch64__)
+    ExpectForkTestSuccess(RunProfilerCacheMadviseAndReuse);
+#endif
+}
+
+#if defined(__aarch64__)
+int RunProfilerCacheDisableDrainsActiveCollection()
+{
+    DfxSetProfilerCacheEnabled(false);
+    if (getpid() != gettid()) {
+        return PROFILER_CACHE_NOT_MAIN_THREAD;
+    }
+    if (!DfxInitAsyncStack()) {
+        return PROFILER_CACHE_INIT_FAILED;
+    }
+    uint64_t oldType = DfxSetAsyncStackType(ASYNC_TYPE_LIBUV_QUEUE);
+    constexpr size_t depth = 10;
+    DfxSetProfilerCacheEnabled(true);
+    (void)DfxCollectStackWithDepth(ASYNC_TYPE_LIBUV_QUEUE, depth);
+    CacheVmaInfo before;
+    int initialResult = CheckInitialProfilerCacheVma(before);
+    if (initialResult != PROFILER_CACHE_TEST_OK) {
+        return FinishProfilerCacheTest(oldType, initialResult);
+    }
+    std::atomic<bool> stopCollection{false};
+    std::atomic<int> disableResult{PROFILER_CACHE_DRAIN_VMA_MISSING};
+    std::thread controller([&stopCollection, &disableResult] {
+        DfxSetProfilerCacheEnabled(false);
+        CacheVmaInfo info;
+        int result = PROFILER_CACHE_TEST_OK;
+        if (!ReadMainCacheVmaInfo(info)) {
+            result = PROFILER_CACHE_DRAIN_VMA_MISSING;
+        } else if (info.rssKb != 0) {
+            result = PROFILER_CACHE_DRAIN_RSS_NOT_ZERO;
+        }
+        disableResult.store(result, std::memory_order_release);
+        stopCollection.store(true, std::memory_order_release);
+    });
+    while (!stopCollection.load(std::memory_order_acquire)) {
+        (void)DfxCollectStackWithDepth(ASYNC_TYPE_LIBUV_QUEUE, depth);
+    }
+    controller.join();
+    return FinishProfilerCacheTest(oldType, disableResult.load(std::memory_order_acquire));
+}
+#endif
+
+/**
+ * @tc.name: ProfilerCacheDisableDrainsActiveCollection
+ * @tc.desc: disabling from another thread waits for active collection before releasing pages
+ * @tc.type: FUNC
+ */
+HWTEST_F(AsyncStackTest, ProfilerCacheDisableDrainsActiveCollection, TestSize.Level2)
+{
+#if defined(__aarch64__)
+    ExpectForkTestSuccess(RunProfilerCacheDisableDrainsActiveCollection);
+#endif
 }
 
 /**

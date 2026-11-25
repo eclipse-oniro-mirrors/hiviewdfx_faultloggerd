@@ -125,6 +125,13 @@ void DfxSetSubmitterStackId(uint64_t stackId);
 */
 bool DfxInitProfilerAsyncStack(void* buffer, size_t size);
 
+/**
+ * @brief enable/disable stackId cache for profiler
+ * @param enable true to use thread-local cache, false to use original path
+ * @note Disabling waits for in-flight cache access and releases main-thread cache pages.
+ */
+void DfxSetProfilerCacheEnabled(bool enable);
+
 typedef enum {
     SAMPLE_MODE_NONE,
     SAMPLE_MODE_FULL,
