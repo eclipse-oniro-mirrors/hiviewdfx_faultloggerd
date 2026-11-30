@@ -187,6 +187,8 @@ HWTEST_F(DfxOfflineParserTest, DfxOfflineParserTest008, TestSize.Level2)
     GTEST_LOG_(INFO) << "DfxOfflineParserTest008: end.";
 }
 
+// Test009-011 fall back to the 32-bit /system/lib path, absent on 64-bit-only x86_64.
+#if !defined(__x86_64__)
 /**
  * @tc.name: DfxOfflineParserTest009
  * @tc.desc: test ParseSymbolWithFrame
@@ -251,6 +253,7 @@ HWTEST_F(DfxOfflineParserTest, DfxOfflineParserTest011, TestSize.Level2)
     ASSERT_TRUE(!frames[0].buildId.empty());
     GTEST_LOG_(INFO) << "DfxOfflineParserTest011: end.";
 }
+#endif // !defined(__x86_64__)
 
 #if defined(__aarch64__)
 /**
@@ -297,6 +300,7 @@ HWTEST_F(DfxOfflineParserTest, DfxOfflineParserTest013, TestSize.Level2)
     GTEST_LOG_(INFO) << "DfxOfflineParserTest013: end.";
 }
 
+#if !defined(__x86_64__)
 /**
  * @tc.name: DfxOfflineParserTest014
  * @tc.desc: test GetMapForFrame
@@ -319,6 +323,7 @@ HWTEST_F(DfxOfflineParserTest, DfxOfflineParserTest014, TestSize.Level2)
     ASSERT_NE(map, nullptr);
     GTEST_LOG_(INFO) << "DfxOfflineParserTest014: end.";
 }
+#endif // !defined(__x86_64__)
 
 /**
  * @tc.name: DfxOfflineParserTest015

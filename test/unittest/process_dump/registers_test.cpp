@@ -60,6 +60,8 @@ int RegistersTest::WriteLogFunc(int32_t fd, const char *buf, size_t len)
 }
 
 namespace {
+// The "pc"/"lr" keywords do not exist in the x86_64 register print (rax...rip); isolate on x86_64.
+#if !defined(__x86_64__)
 /**
  * @tc.name: RegistersTest001
  * @tc.desc: test print register
@@ -99,4 +101,5 @@ HWTEST_F(RegistersTest, RegistersTest001, TestSize.Level2)
     }
     GTEST_LOG_(INFO) << "RegistersTest001: end.";
 }
+#endif // !defined(__x86_64__)
 }

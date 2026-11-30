@@ -163,6 +163,8 @@ static bool CheckCountNumStackOverFlow(const string& filePath, const pid_t& pid)
     return CheckKeyWords(filePath, log, expectNum, minRegIdx) == expectNum;
 }
 
+// PCZero crasher (ProgramVolatile) has no x86_64 implementation, so isolate it on x86_64.
+#if !defined(__x86_64__)
 static bool CheckCountNumPCZero(const string& filePath, const pid_t& pid)
 {
     string log[] = {
@@ -173,6 +175,7 @@ static bool CheckCountNumPCZero(const string& filePath, const pid_t& pid)
     int expectNum = sizeof(log) / sizeof(log[0]);
     return CheckKeyWords(filePath, log, expectNum, minRegIdx) == expectNum;
 }
+#endif
 
 static bool CheckCountNumOverStack(const string& filePath, const pid_t& pid)
 {
@@ -197,6 +200,8 @@ static bool CheckCountNumMultiThread(const string& filePath, const pid_t& pid)
     return CheckKeyWords(filePath, log, expectNum, minRegIdx) == expectNum;
 }
 
+// StackTop crasher has no x86_64 implementation, so isolate it on x86_64.
+#if !defined(__x86_64__)
 static string GetStackTop(void)
 {
     ifstream spFile;
@@ -216,6 +221,7 @@ static string GetStackTop(void)
     GTEST_LOG_(INFO) << "sp:" << sp;
     return sp;
 }
+#endif
 
 static void WriteRealPid(int realPid)
 {
@@ -241,6 +247,7 @@ static int ReadRealPid(void)
     return realPid;
 }
 
+#if !defined(__x86_64__)
 static bool CheckCountNumStackTop(const string& filePath, const pid_t& pid)
 {
     string log[] = {
@@ -257,6 +264,7 @@ static bool CheckCountNumStackTop(const string& filePath, const pid_t& pid)
     int expectNum = sizeof(log) / sizeof(log[0]);
     return CheckKeyWords(filePath, log, expectNum, minRegIdx) == expectNum;
 }
+#endif
 
 static bool CheckCppCrashAllLabelKeywords(const string& filePath, const pid_t& pid)
 {
@@ -598,6 +606,8 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest012, TestSize.Level2)
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest012: end.";
 }
 
+// triSIGTRAP crasher (TriggerTrapException) has no x86_64 implementation, so isolate it on x86_64.
+#if !defined(__x86_64__)
 /**
 * @tc.name: FaultLoggerdSystemTest013
 * @tc.desc: test C crasher application: triSIGTRAP
@@ -637,6 +647,7 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest014, TestSize.Level2)
     EXPECT_TRUE(CheckCountNum(fileName, pid, cmd)) << "FaultLoggerdSystemTest014 Failed";
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest014: end.";
 }
+#endif
 
 /**
  * @tc.name: FaultLoggerdSystemTest015
@@ -917,6 +928,7 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest028, TestSize.Level2)
     EXPECT_TRUE(CheckCountNum(fileName, pid, cmd)) << "FaultLoggerdSystemTest028 Failed";
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest028: end.";
 }
+#if !defined(__x86_64__)
 /**
  * @tc.name: FaultLoggerdSystemTest029
  * @tc.desc: test CPP crasher application: PCZero
@@ -956,6 +968,7 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest030, TestSize.Level2)
     EXPECT_TRUE(CheckCountNumPCZero(fileName, pid)) << "FaultLoggerdSystemTest030 Failed";
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest030: end.";
 }
+#endif
 
 /**
  * @tc.name: FaultLoggerdSystemTest031
@@ -1037,6 +1050,7 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest034, TestSize.Level2)
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest034: end.";
 }
 
+#if !defined(__x86_64__)
 /**
  * @tc.name: FaultLoggerdSystemTest035
  * @tc.desc: test C crasher application: StackTop
@@ -1076,6 +1090,7 @@ HWTEST_F(FaultLoggerdSystemTest, FaultLoggerdSystemTest036, TestSize.Level2)
     EXPECT_TRUE(CheckCountNumStackTop(fileName, pid)) << "FaultLoggerdSystemTest036 Failed";
     GTEST_LOG_(INFO) << "FaultLoggerdSystemTest036: end.";
 }
+#endif
 
 void GenerateCrashLogFiles()
 {

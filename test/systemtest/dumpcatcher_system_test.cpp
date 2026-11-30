@@ -1370,6 +1370,8 @@ HWTEST_F(DumpCatcherSystemTest,  DumpCatcherSystemTest050, TestSize.Level2)
     GTEST_LOG_(INFO) << "DumpCatcherSystemTest050: end.";
 }
 
+// wifi_host is the WiFi chipset HDI process, which does not exist on the x86_64_virt emulator.
+#if !is_emulator
 /**
  * @tc.name: DumpCatcherSystemTest051
  * @tc.desc: test dumpcatcher command for chipset sandbox process
@@ -1391,6 +1393,7 @@ HWTEST_F(DumpCatcherSystemTest,  DumpCatcherSystemTest051, TestSize.Level2)
     EXPECT_GT(numOfTid, 1) << "DumpCatcherSystemTest051 Failed";
     GTEST_LOG_(INFO) << "DumpCatcherSystemTest051: end.";
 }
+#endif
 
 /**
  * @tc.name: DumpCatcherSystemTest052
