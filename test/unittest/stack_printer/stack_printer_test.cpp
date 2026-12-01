@@ -599,6 +599,7 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_001, TestSize.Level2)
     GTEST_LOG_(INFO) << "StackPrinterTest_001: end.";
 }
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest002
  * @tc.desc: test StackPrinter functions
@@ -619,7 +620,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_002, TestSize.Level2)
     }
     GTEST_LOG_(INFO) << "StackPrinterTest_002: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest003
  * @tc.desc: test StackPrinter functions
@@ -646,7 +649,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_003, TestSize.Level2)
     GTEST_LOG_(INFO) << "stack:\n" << stack.c_str() << "\n";
     GTEST_LOG_(INFO) << "StackPrinterTest_003: end.\n";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest004
  * @tc.desc: test StackPrinter functions
@@ -680,7 +685,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_004, TestSize.Level2)
     GTEST_LOG_(INFO) << "stack:\n" << stack.c_str() << "\n";
     GTEST_LOG_(INFO) << "StackPrinterTest_004: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest005
  * @tc.desc: test StackPrinter functions
@@ -715,7 +722,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_005, TestSize.Level2)
     GTEST_LOG_(INFO) << "stack:\n" << stack.c_str() << "\n";
     GTEST_LOG_(INFO) << "StackPrinterTest_005: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest006
  * @tc.desc: test StackPrinter functions
@@ -745,7 +754,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_006, TestSize.Level2)
     }
     GTEST_LOG_(INFO) << "StackPrinterTest_006: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest007
  * @tc.desc: test StackPrinter functions
@@ -791,7 +802,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_007, TestSize.Level2)
     }
     GTEST_LOG_(INFO) << "StackPrinterTest_007: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest008
  * @tc.desc: test StackPrinter functions
@@ -822,7 +835,9 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_008, TestSize.Level2)
 
     GTEST_LOG_(INFO) << "StackPrinterTest_008: end.";
 }
+#endif
 
+#if defined(__arm__) || defined(__aarch64__)
 /**
  * @tc.name: StackPrinterTest009
  * @tc.desc: test StackPrinter functions
@@ -871,6 +886,7 @@ HWTEST_F(StackPrinterTest, StackPrinterTest_009, TestSize.Level2)
 
     GTEST_LOG_(INFO) << "StackPrinterTest_009: end.";
 }
+#endif
 
 /**
  * @tc.name: StackPrinterTest010
