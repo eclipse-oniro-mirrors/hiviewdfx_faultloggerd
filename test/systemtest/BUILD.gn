@@ -73,8 +73,9 @@ if (defined(ohos_lite)) {
 
     cflags_cc = [ "-fno-exceptions" ]
 
-    if (processdump_minidebuginfo_enable) {
-      defines = [ "PROCESSDUMP_MINIDEBUGINFO" ]
+    defines = [ "is_emulator=${is_emulator}" ]
+    if (processdump_minidebuginfo_enable && !is_emulator) {
+      defines += [ "PROCESSDUMP_MINIDEBUGINFO" ]
     }
   }
 

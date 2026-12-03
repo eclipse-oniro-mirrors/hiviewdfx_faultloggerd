@@ -66,6 +66,7 @@ if (defined(ohos_lite)) {
     defines = [
       "is_ohos=${is_ohos}",
       "is_mingw=${is_mingw}",
+      "is_emulator=${is_emulator}",
     ]
   }
 

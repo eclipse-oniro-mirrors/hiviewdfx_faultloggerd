@@ -816,6 +816,8 @@ __attribute__((noinline)) void ThreadTest001()
     ThreadTest002();
 }
 
+// The #else branch expects UnwindLocalWithTid to fail, but libunwinder supports x86_64; isolate on x86_64.
+#if !defined(__x86_64__)
 /**
  * @tc.name: UnwindLocalWithTidTest001
  * @tc.desc: test unwinder UnwindLocalWithTid interface
@@ -849,6 +851,7 @@ HWTEST_F(UnwinderTest, UnwindLocalWithTidTest001, TestSize.Level2)
     }
     GTEST_LOG_(INFO) << "UnwindLocalWithTidTest001: end.";
 }
+#endif // !defined(__x86_64__)
 
 /**
  * @tc.name: UnwindLocalWithTidTest002

@@ -84,11 +84,23 @@ typedef struct DumpHiTraceIdStruct {
 } DumpHiTraceIdStruct;
 #endif
 
+/*
+ * Mirror of musl "struct pthread" leading fields, used to read/write tid via pthread_self().
+ * musl inserts dtv before prev/next and canary before tid only when TLS_ABOVE_TP is NOT defined.
+ * Among OHOS archs, aarch64/arm/riscv64/loongarch64 define TLS_ABOVE_TP (tid at offset 32),
+ * while x86_64 does not: self,dtv,prev,next,sysinfo,canary,tid (tid at offset 48).
+ */
 typedef struct MuslPthread {
     void *self;
+#if defined(__x86_64__)
+    uintptr_t *dtv;
+#endif
     void *prev;
     void *next;
     uintptr_t sysinfo;
+#if defined(__x86_64__)
+    uintptr_t canary;
+#endif
     int tid;
 } DfxMuslPthread;
 

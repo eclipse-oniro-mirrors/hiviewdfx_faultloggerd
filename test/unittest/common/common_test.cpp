@@ -35,6 +35,8 @@ namespace OHOS {
 namespace HiviewDFX {
 class CommonTest : public testing::Test {};
 
+// ROM baseline is tuned for shipping arm64 products; x86_64 binary sizes differ, isolate on x86_64.
+#if !defined(__x86_64__)
 static void getLibPathsBySystemBits(vector<std::string> &filePaths)
 {
     std::vector<std::string> lib64FilePaths = {
@@ -73,6 +75,7 @@ static void getLibPathsBySystemBits(vector<std::string> &filePaths)
     filePaths.insert(filePaths.end(), libFilePaths.begin(), libFilePaths.end());
 #endif
 }
+#endif // !defined(__x86_64__)
 
 namespace {
 #ifdef LOG_DOMAIN
@@ -241,6 +244,7 @@ HWTEST_F(CommonTest, ElapsedTimeTest001, TestSize.Level2)
     GTEST_LOG_(INFO) << "ElapsedTimeTest001: end.";
 }
 
+#if !defined(__x86_64__)
 /**
  * @tc.name: ROMBaselineTest001
  * @tc.desc: test the ROM baseline of the faultloggerd component
@@ -281,6 +285,7 @@ HWTEST_F(CommonTest, ROMBaselineTest001, TestSize.Level2)
     EXPECT_LT(totalSize, static_cast<long long>(baseline * 1.05));
     GTEST_LOG_(INFO) << "ROMBaselineTest001: end.";
 }
+#endif
 
 /**
  * @tc.name: SafeStrtolCpp001
@@ -307,6 +312,8 @@ HWTEST_F(CommonTest, SafeStrtolCpp001, TestSize.Level2)
     GTEST_LOG_(INFO) << "SafeStrtolCpp001: end.";
 }
 
+// Requires the ArkWeb core package (persist.arkwebcore.package_name), absent on the x86_64_virt emulator.
+#if !is_emulator
 /**
  * @tc.name: GetArkWebCorePathPrefix001
  * @tc.desc: test GetArkWebCorePathPrefix function
@@ -319,6 +326,7 @@ HWTEST_F(CommonTest, GetArkWebCorePathPrefix001, TestSize.Level2)
     EXPECT_TRUE(prefix.find("arkwebcore") != std::string::npos);
     GTEST_LOG_(INFO) << "GetArkWebCorePathPrefix001: end.";
 }
+#endif
 }
 } // namespace HiviewDFX
 } // namespace OHOS

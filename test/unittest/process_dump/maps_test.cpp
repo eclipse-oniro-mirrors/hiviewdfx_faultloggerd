@@ -91,10 +91,10 @@ std::vector<std::pair<uintptr_t, uintptr_t>> GetAddrFromMaps(std::string& result
         std::string preLineMap = result.substr(start, end - start);
         size_t mid = preLineMap.find('-');
         if (mid != std::string::npos) {
+            // Convert to uintptr_t type (unsigned: x86_64 [vsyscall] 0xffffffffff600000 exceeds LLONG_MAX)
+            uintptr_t leftAddr = std::stoull(preLineMap.substr(0, mid), nullptr, 16);
             // Convert to uintptr_t type
-            uintptr_t leftAddr = std::stoll(preLineMap.substr(0, mid), nullptr, 16);
-            // Convert to uintptr_t type
-            uintptr_t rightAddr = std::stoll(preLineMap.substr(mid + 1, mid), nullptr, 16);
+            uintptr_t rightAddr = std::stoull(preLineMap.substr(mid + 1, mid), nullptr, 16);
             char nameBuf[256];
             (void)sscanf_s(preLineMap.c_str(), "%*s %*s %*s %255s", nameBuf, sizeof(nameBuf));
             std::string curInode = nameBuf;

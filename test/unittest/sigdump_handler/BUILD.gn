@@ -59,8 +59,10 @@ if (defined(ohos_lite)) {
       "c_utils:utils",
       "googletest:gtest_main",
       "hilog:libhilog",
-      "lzma:lzma_shared",
     ]
+    if (is_ohos && !is_mingw && !is_emulator) {
+      external_deps += [ "lzma:lzma_shared" ]
+    }
   }
 
   group("unittest") {
