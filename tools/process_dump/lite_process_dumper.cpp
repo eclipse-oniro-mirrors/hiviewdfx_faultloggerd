@@ -471,6 +471,17 @@ void LiteProcessDumper::FormatJsonInfoIfNeed()
     DFXLOGI("Finish GetJsonFormatInfo len %{public}" PRIuPTR "", jsonInfo.length());
 }
 
+void LiteProcessDumper::AnnotateReasonHints(std::string& reason)
+{
+    if (!DumpUtils::IsSigsegvMemFault(request_.siginfo)) {
+        return;
+    }
+    uint64_t addr = reinterpret_cast<uint64_t>(request_.siginfo.si_addr);
+    if (!DumpUtils::AppendNullDerefHint(reason, addr) && dfxMaps_ != nullptr) {
+        DumpUtils::AppendStackOverflowHint(reason, addr, *process_, *dfxMaps_);
+    }
+}
+
 void LiteProcessDumper::PrintHeader()
 {
     std::string headInfo;
@@ -509,8 +520,10 @@ void LiteProcessDumper::PrintHeader()
         if (request_.siginfo.si_pid == request_.pid) {
             request_.siginfo.si_uid = request_.uid;
         }
-        std::string reason = DfxSignal::PrintSignal(request_.siginfo) + "\n";
-        process_->SetReason(DfxSignal::PrintSignal(request_.siginfo));
+        std::string reason = DfxSignal::PrintSignal(request_.siginfo);
+        AnnotateReasonHints(reason);
+        process_->SetReason(reason);
+        reason += "\n";
         headInfo += "Reason:" + reason;
         CppCrashInfoCollector::Instance().SetReason(reason);
     }

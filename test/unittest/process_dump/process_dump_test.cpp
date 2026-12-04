@@ -447,6 +447,52 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest013, TestSize.Level2)
 #endif
 
 /**
+ * @tc.name: LiteProcessDumpTest014
+ * @tc.desc: test AnnotateReasonHints appends stack overflow or null pointer hint
+ * @tc.type: FUNC
+ */
+HWTEST_F (ProcessDumpTest, LiteProcessDumpTest014, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest014: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.request_.pid = getpid();
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.process_->InitProcessInfo(getpid(), getpid(), getuid(), "test_proc");
+    liteDumper.process_->SetKeyThread(DfxThread::Create(getpid(), getpid(), getpid(), false));
+
+    // [stack] map starts at 0x7000
+    std::string mapsBuffer = "7000-9000 rw-p 00000000 00:00 0 [stack]\n";
+    liteDumper.dfxMaps_ = DfxMaps::CreateByBuffer(std::string(), mapsBuffer);
+    ASSERT_NE(liteDumper.dfxMaps_, nullptr);
+
+    constexpr uintptr_t stackOverflowAddr = 0x6ff0; // 0x6ff0: 16 bytes below the [stack] low boundary
+    siginfo_t siginfo = {};
+    siginfo.si_signo = SIGSEGV;
+    siginfo.si_code = SEGV_ACCERR;
+    siginfo.si_addr = reinterpret_cast<void*>(stackOverflowAddr);
+    liteDumper.request_.siginfo = siginfo;
+    std::string stackReason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    liteDumper.AnnotateReasonHints(stackReason);
+    EXPECT_TRUE(stackReason.find("current thread stack low address = ") != std::string::npos);
+    EXPECT_TRUE(stackReason.find("probably caused by stack-buffer-overflow") != std::string::npos);
+
+    constexpr uintptr_t nullDerefAddr = 0x8; // 0x8: below PAGE_SIZE
+    siginfo.si_addr = reinterpret_cast<void*>(nullDerefAddr);
+    liteDumper.request_.siginfo = siginfo;
+    std::string nullReason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    liteDumper.AnnotateReasonHints(nullReason);
+    EXPECT_TRUE(nullReason.find("probably caused by NULL pointer dereference") != std::string::npos);
+
+    siginfo.si_signo = SIGABRT;
+    siginfo.si_code = SI_TKILL;
+    liteDumper.request_.siginfo = siginfo;
+    std::string bareReason = "Signal:SIGABRT(SI_TKILL)";
+    liteDumper.AnnotateReasonHints(bareReason);
+    EXPECT_EQ(bareReason, "Signal:SIGABRT(SI_TKILL)");
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest014: end.";
+}
+
+/**
  * @tc.name: GetBundleInfoUnittest001
  * @tc.desc: test GetBundleInfo func
  * @tc.type: FUNC
