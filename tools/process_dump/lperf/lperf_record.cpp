@@ -90,6 +90,16 @@ void LperfRecord::PrepareLperfEvent()
     lperfEvents_.SetRecordCallBack(processRecord);
 }
 
+void LperfRecord::ReportFirstEmptyCallchain(const LperfRecordSampleData& data)
+{
+    std::string ipsStr;
+    for (uint64_t i = 0; i < data.nr; i++) {
+        ipsStr += StringFormat("0x%llx ", static_cast<unsigned long long>(data.ips[i]));
+    }
+    DFXLOGW("empty callchain sample, pid:%{public}u tid:%{public}u time:%{public}llu Ips:%{public}s.",
+            data.pid, data.tid, static_cast<unsigned long long>(data.time), ipsStr.c_str());
+}
+
 void LperfRecord::SymbolicRecord(LperfRecordSample& record)
 {
     CHECK_TRUE_AND_RET(record.data_.tid > 0, NO_RETVAL, "Symbolic invalid Record, tid: %d", record.data_.tid);
@@ -100,6 +110,12 @@ void LperfRecord::SymbolicRecord(LperfRecordSample& record)
     for (uint64_t i = 0; i < record.data_.nr; i++) {
         if (record.data_.ips[i] != PERF_CONTEXT_USER) {
             pcs.emplace_back(static_cast<uintptr_t>(record.data_.ips[i]));
+        }
+    }
+    if (pcs.empty()) {
+        if (!emptyCallchainLogged_) {
+            emptyCallchainLogged_ = true;
+            ReportFirstEmptyCallchain(record.data_);
         }
     }
 
