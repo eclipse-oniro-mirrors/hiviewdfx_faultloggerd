@@ -69,9 +69,8 @@ private:
     std::vector<std::string> FindDumpInfoByType(const ProcessDumpType& dumpType);
     int ReadVmPid();
     std::future<DumpErrorCode> AsyncInitialization();
-    DumpErrorCode ConcurrentSymbolize();
+    DumpErrorCode SymbolizeFrames();
     DumpErrorCode DumpPreparation();
-    void FillAllThreadNativeSymbol();
     void ReadAppLog();
     std::string ReadFileWithTimeHeader(const std::string& filePath);
     std::string GetFileModificationTime(const struct stat& fileInfo);

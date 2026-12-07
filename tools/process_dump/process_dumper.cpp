@@ -479,7 +479,7 @@ void ProcessDumper::PrintDumpInfo(DumpErrorCode& dumpRes)
         EnableMergeAppLog();
         mergeLogThread_ = std::thread(&ProcessDumper::ReadAppLog, this);
     }
-    dumpRes = unwindSuccessCnt > 0 ? ConcurrentSymbolize() : DumpErrorCode::DUMP_ESTOPUNWIND;
+    dumpRes = unwindSuccessCnt > 0 ? SymbolizeFrames() : DumpErrorCode::DUMP_ESTOPUNWIND;
     if (!isJsonDump_) { // isJsonDump_ will print after format json
         dumpInfo->Print(*process_, request_, *unwinder_);
     }
@@ -591,66 +591,16 @@ DumpErrorCode ProcessDumper::WaitParseSymbols()
     return dumpRes;
 }
 
-DumpErrorCode ProcessDumper::ConcurrentSymbolize()
+DumpErrorCode ProcessDumper::SymbolizeFrames()
 {
     DumpErrorCode dumpRes = DumpErrorCode::DUMP_ESTOPUNWIND;
-    if (process_ == nullptr || process_->GetNativeFramesTable().empty()) {
+    if (process_ == nullptr || unwinder_ == nullptr || process_->GetNativeFramesTable().empty()) {
         return dumpRes;
     }
-    constexpr size_t threadPoolCapacity = 3;
-    threadPool_.Start(threadPoolCapacity);
-    using mapIterator = std::map<uint64_t, OHOS::HiviewDFX::DfxFrame>::iterator;
-    auto addTask = [this] (mapIterator left, mapIterator right) {
-        threadPool_.AddTask([this, left, right] () mutable {
-            DFX_TRACE_SCOPED("ParseSymbol:%s", left->second.mapName.c_str());
-            bool smoFlag = false;
-            uint64_t start = 0;
-            if (StartsWith(left->second.mapName, ADLT_PATH_NAME_START)) {
-                smoFlag = true;
-                start = GetTimeMillisec();
-            }
-            auto leftMap = left->second.map;
-            while (left != right) {
-                unwinder_->ParseFrameSymbol(left->second);
-                left++;
-            }
-            if (leftMap != nullptr) {
-                leftMap->ReleaseElf();
-            }
-            if (smoFlag) {
-                __atomic_add_fetch(&smoParseTime_, GetTimeMillisec() - start, __ATOMIC_RELAXED);
-            }
-        });
-    };
-    auto left = process_->GetNativeFramesTable().begin(); // left boundary of sliding window
-    auto initialLeft = left;
-    auto end = process_->GetNativeFramesTable().end();
-    for (auto right = ++initialLeft; right != end; ++right) {
-        // if map of right boundary of sliding window equal to left, right boundary moves right one step
-        if (left->second.map == right->second.map) {
-            continue;
-        }
-        // if not equal, add element of the sliding window to task
-        addTask(left, right);
-        left = right; // left moves to the location of right
-    }
-    addTask(left, end); // Add the element between left and end to the task
+    DumpUtils::ConcurrentSymbolize(*process_, *unwinder_, threadPool_, &smoParseTime_);
     dumpRes = WaitParseSymbols();
-    FillAllThreadNativeSymbol();
+    DumpUtils::FillThreadsSymbol(*process_);
     return dumpRes;
-}
-
-void ProcessDumper::FillAllThreadNativeSymbol()
-{
-    auto keyThread = process_->GetKeyThread();
-    if (keyThread != nullptr) {
-        keyThread->FillSymbol(process_->GetNativeFramesTable());
-    }
-    for (const auto &thread : process_->GetOtherThreads()) {
-        if (thread != nullptr) {
-            thread->FillSymbol(process_->GetNativeFramesTable());
-        }
-    }
 }
 
 bool ProcessDumper::InitUnwinder(DumpErrorCode &dumpRes)

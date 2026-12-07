@@ -45,6 +45,7 @@
 #include "hisysevent_c.h"
 #endif
 #include "procinfo.h"
+#include "process_dump_config.h"
 #include "reporter.h"
 #include <sys/prctl.h>
 #include <sys/time.h>
@@ -366,6 +367,7 @@ void LiteProcessDumper::Unwind()
 
     unwinder_ = std::make_shared<Unwinder>(instance.CreateAccessors(), true);
     unwinder_->EnableFillFrames(true);
+    unwinder_->EnableParseNativeSymbol(false);
     if (request_.type == ProcessDumpType::DUMP_TYPE_CPP_CRASH) {
 #if defined(PROCESSDUMP_MINIDEBUGINFO)
         UnwinderConfig::SetEnableMiniDebugInfo(true);
@@ -380,12 +382,14 @@ void LiteProcessDumper::Unwind()
         auto keyThread = process_->GetKeyThread();
         if (keyThread != nullptr) {
             process_->GetKeyThread()->SetFrames(unwinder_->GetFrames());
+            AddFramesToNativeTable(keyThread->GetFrames());
             faultStack_.SetLiteType(true);
             faultStack_.Collect(*process_, request_, *unwinder_);
         }
     }
 
     UnwindOtherThread();
+    SymbolizeFrames();
 }
 
 void LiteProcessDumper::UnwindOtherThread()
@@ -402,13 +406,60 @@ void LiteProcessDumper::UnwindOtherThread()
 
         auto unwinder = std::make_shared<Unwinder>(instance.CreateAccessors(), true);
         unwinder->EnableFillFrames(true);
+        unwinder->EnableParseNativeSymbol(false);
         unwinder->SetRegs(DfxRegs::CreateFromUcontext(otherThreadRequest_[i].context));
         unwinder->SetMaps(dfxMaps_);
         unwinder->Unwind(&otherThreadRequest_[i].context);
         auto &thread = process_->GetOtherThreads();
         thread[i]->SetThreadName(otherThreadRequest_[i].threadName);
         thread[i]->SetFrames(unwinder->GetFrames());
+        AddFramesToNativeTable(thread[i]->GetFrames());
     }
+}
+
+void LiteProcessDumper::AddFramesToNativeTable(const std::vector<DfxFrame>& frames)
+{
+    if (process_ == nullptr) {
+        return;
+    }
+    for (const auto& frame : frames) {
+        if (!frame.isJsFrame) {
+            process_->AddNativeFramesTable(std::make_pair(frame.pc, frame));
+        }
+    }
+}
+
+void LiteProcessDumper::SymbolizeFrames()
+{
+    if (unwinder_ == nullptr || process_ == nullptr) {
+        return;
+    }
+    if (process_->GetNativeFramesTable().empty()) {
+        return;
+    }
+    DumpUtils::ConcurrentSymbolize(*process_, *unwinder_, threadPool_);
+    WaitParseSymbols();
+    DumpUtils::FillThreadsSymbol(*process_);
+}
+
+void LiteProcessDumper::WaitParseSymbols()
+{
+    if (request_.type != ProcessDumpType::DUMP_TYPE_DUMP_CATCH || expectedDumpFinishTime_ == 0) {
+        threadPool_.Stop();
+        return;
+    }
+    uint64_t curTime = GetAbsTimeMilliSeconds();
+    uint64_t lessRemainTimeMs = static_cast<uint64_t>(
+        ProcessDumpConfig::GetInstance().GetConfig().reservedParseSymbolTime);
+    if (expectedDumpFinishTime_ > curTime && expectedDumpFinishTime_ - curTime > lessRemainTimeMs) {
+        uint64_t waitTime = expectedDumpFinishTime_ - curTime - lessRemainTimeMs;
+        if (!threadPool_.StopWithTimeOut(waitTime)) {
+            DFXLOGW("parse symbol timeout, dump unsymbolized frames");
+        }
+        return;
+    }
+    DFXLOGW("do not parse symbol, remain time is not enough");
+    threadPool_.StopWithTimeOut(0);
 }
 
 void LiteProcessDumper::InitProcess()

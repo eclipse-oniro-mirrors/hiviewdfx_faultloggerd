@@ -33,6 +33,7 @@
 #include "dfx_test_util.h"
 #include "dfx_socket_request.h"
 #include "lite_process_dumper.h"
+#include "minidump_dumper_test_helper.h"
 
 using namespace OHOS::HiviewDFX;
 using namespace testing::ext;
@@ -75,14 +76,14 @@ void *SleepThread(void *argv)
  * @tc.desc: test init other threads
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxProcessTest003, TestSize.Level0)
+HWTEST_F(ProcessDumpTest, DfxProcessTest003, TestSize.Level0)
 {
     GTEST_LOG_(INFO) << "DfxProcessTest003: start.";
     DfxProcess process;
     process.InitProcessInfo(getpid(), getpid(), getuid(), "");
     pthread_t childThread;
     int threadID[1] = {1};
-    pthread_create(&childThread, NULL, SleepThread, &threadID[0]);
+    pthread_create(&childThread, nullptr, SleepThread, &threadID[0]);
     pthread_detach(childThread);
     ProcessDumpRequest request = {
         .type = ProcessDumpType::DUMP_TYPE_DUMP_CATCH,
@@ -105,7 +106,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest003, TestSize.Level0)
  * @tc.desc: test Attach Detach
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxProcessTest004, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxProcessTest004, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxProcessTest004: start.";
     DfxProcess process;
@@ -128,7 +129,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest004, TestSize.Level2)
  * @tc.desc: test DfxProcess ChangeTid
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxProcessTest005, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxProcessTest005, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxProcessTest005: start.";
     pid_t pid = getpid();
@@ -140,7 +141,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest005, TestSize.Level2)
     ASSERT_EQ(ret, pid);
     pthread_t tid;
     int threadID[1] = {1};
-    pthread_create(&tid, NULL, SleepThread, &threadID[0]);
+    pthread_create(&tid, nullptr, SleepThread, &threadID[0]);
     pthread_detach(tid);
     DfxProcess process2;
     process2.InitProcessInfo(pid, pid, getuid(), "");
@@ -156,7 +157,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest005, TestSize.Level2)
  * @tc.desc: test DfxProcess ChangeTid
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxProcessTest006, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxProcessTest006, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxProcessTest006: start.";
     pid_t pid = getpid();
@@ -175,7 +176,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest006, TestSize.Level2)
  * @tc.desc: test DfxProcess ChangeTid
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxProcessTest007, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxProcessTest007, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxProcessTest007: start.";
     pid_t curPid = getpid();
@@ -206,7 +207,7 @@ HWTEST_F (ProcessDumpTest, DfxProcessTest007, TestSize.Level2)
  * @tc.desc: test DfxThread GetThreadRegs
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxThreadTest002, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxThreadTest002, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxThreadTest002: start.";
     int32_t pid = 243, tid = 243;
@@ -223,7 +224,7 @@ HWTEST_F (ProcessDumpTest, DfxThreadTest002, TestSize.Level2)
  * @tc.desc: test DfxThread GetProcessInfo
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, DfxThreadTest003, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, DfxThreadTest003, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DfxThreadTest003: start.";
     const int32_t tid = 99999;
@@ -239,7 +240,7 @@ HWTEST_F (ProcessDumpTest, DfxThreadTest003, TestSize.Level2)
  * @tc.desc: test DfxThread GetThreadRegs
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest001, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest001, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest001: start.";
     LiteProcessDumper liteDumper;
@@ -252,7 +253,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest001, TestSize.Level2)
  * @tc.desc: test ReadRequest
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest002, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest002, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest002: start.";
     LiteProcessDumper liteDumper;
@@ -269,7 +270,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest002, TestSize.Level2)
  * @tc.desc: test LiteDump ReadStat
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest003, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest003, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest003: start.";
     LiteProcessDumper liteDumper;
@@ -289,7 +290,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest003, TestSize.Level2)
  * @tc.desc: test LiteDump ReadStatm
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest004, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest004, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest004: start.";
     LiteProcessDumper liteDumper;
@@ -305,7 +306,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest004, TestSize.Level2)
  * @tc.desc: test liteDump ReadStack
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest005, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest005, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest005: start.";
     LiteProcessDumper liteDumper;
@@ -327,7 +328,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest005, TestSize.Level2)
  * @tc.desc: test LiteDump ReadMemory
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest006, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest006, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest006: start.";
     LiteProcessDumper liteDumper;
@@ -356,7 +357,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest006, TestSize.Level2)
  * @tc.desc: test DfxBufferWriter GetFaultloggerdRequestType
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest009, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest009, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest009: start.";
     auto& writer = DfxBufferWriter::GetInstance();
@@ -385,7 +386,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest009, TestSize.Level2)
  * @tc.desc: test CollectOpenFiles function
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest010, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest010, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest010: start.";
     LiteProcessDumper liteDumper;
@@ -402,7 +403,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest010, TestSize.Level2)
  * @tc.desc: test MmapJitSymbol function
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest011, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest011, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest011: start.";
     LiteProcessDumper liteDumper;
@@ -419,7 +420,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest011, TestSize.Level2)
  * @tc.desc: test PrintOpenFiles function
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest012, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest012, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest012: start.";
     LiteProcessDumper liteDumper;
@@ -434,7 +435,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest012, TestSize.Level2)
  * @tc.desc: test CollectOpenFiles with no end marker
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest013, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest013, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest013: start.";
     LiteProcessDumper liteDumper;
@@ -451,7 +452,7 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest013, TestSize.Level2)
  * @tc.desc: test AnnotateReasonHints appends stack overflow or null pointer hint
  * @tc.type: FUNC
  */
-HWTEST_F (ProcessDumpTest, LiteProcessDumpTest014, TestSize.Level2)
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest014, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LiteProcessDumpTest014: start.";
     LiteProcessDumper liteDumper;
@@ -490,6 +491,286 @@ HWTEST_F (ProcessDumpTest, LiteProcessDumpTest014, TestSize.Level2)
     liteDumper.AnnotateReasonHints(bareReason);
     EXPECT_EQ(bareReason, "Signal:SIGABRT(SI_TKILL)");
     GTEST_LOG_(INFO) << "LiteProcessDumpTest014: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest015
+ * @tc.desc: test AddFramesToNativeTable filters js frames and only adds native frames
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest015, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest015: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    auto thread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(thread, nullptr);
+    DfxFrame jsFrame = BuildNativeFrame(0x1111, nullptr, "jsFunc", 0);
+    jsFrame.isJsFrame = true;
+    std::vector<DfxFrame> frames = {jsFrame, BuildNativeFrame(0x2222, nullptr, "nativeFunc", 0x10)};
+    thread->SetFrames(frames);
+    liteDumper.AddFramesToNativeTable(thread->GetFrames());
+    auto& framesTable = liteDumper.process_->GetNativeFramesTable();
+    EXPECT_EQ(framesTable.size(), 1u);
+    EXPECT_TRUE(framesTable.find(0x1111) == framesTable.end());
+    auto iter = framesTable.find(0x2222);
+    ASSERT_TRUE(iter != framesTable.end());
+    EXPECT_EQ(iter->second.funcName, "nativeFunc");
+    EXPECT_EQ(iter->second.funcOffset, 0x10u);
+    liteDumper.AddFramesToNativeTable(std::vector<DfxFrame>());
+    EXPECT_EQ(framesTable.size(), 1u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest015: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest016
+ * @tc.desc: test SymbolizeFrames with null unwinder returns without symbolizing
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest016, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest016: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.process_->AddNativeFramesTable(
+        std::make_pair(0x1000, BuildNativeFrame(0x1000, nullptr, "originFunc", 0)));
+    liteDumper.SymbolizeFrames(); // unwinder_ is nullptr
+    auto& framesTable = liteDumper.process_->GetNativeFramesTable();
+    auto iter = framesTable.find(0x1000);
+    ASSERT_TRUE(iter != framesTable.end());
+    EXPECT_FALSE(iter->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_EQ(iter->second.funcName, "originFunc");
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest016: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest017
+ * @tc.desc: test SymbolizeFrames with null process returns without symbolizing
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest017, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest017: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    liteDumper.SymbolizeFrames(); // process_ is nullptr
+    liteDumper.AddFramesToNativeTable({BuildNativeFrame(0x1000, nullptr, "staleFunc", 0)}); // process_ is nullptr
+    EXPECT_EQ(liteDumper.process_, nullptr);
+    EXPECT_NE(liteDumper.unwinder_, nullptr);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest017: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest018
+ * @tc.desc: test SymbolizeFrames with empty frames table returns without filling symbols
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest018, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest018: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    ASSERT_NE(keyThread, nullptr);
+    keyThread->SetFrames({BuildNativeFrame(0x1000, nullptr, "staleFunc", 0x99)});
+    liteDumper.process_->SetKeyThread(keyThread);
+    liteDumper.SymbolizeFrames(); // frames table is empty
+    EXPECT_TRUE(liteDumper.process_->GetNativeFramesTable().empty());
+    ASSERT_EQ(keyThread->GetFrames().size(), 1u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "staleFunc");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x99u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest018: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest019
+ * @tc.desc: test SymbolizeFrames groups frames by map and releases elf after each group
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest019, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest019: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/lite_symbol_a.so");
+    auto mapB = std::make_shared<DfxMap>(0x5000, 0x6000, 0, "r-xp", "/data/test/lite_symbol_b.so");
+    ASSERT_NE(mapA, nullptr);
+    ASSERT_NE(mapB, nullptr);
+    liteDumper.AddFramesToNativeTable({
+        BuildNativeFrame(0x1100, mapA, "resolvedFuncA", 0x10),
+        BuildNativeFrame(0x1200, mapA, "resolvedFuncA2", 0x20),
+        BuildNativeFrame(0x5100, mapB, "resolvedFuncB", 0x30),
+        BuildNativeFrame(0x5200, mapB, "resolvedFuncB2", 0x40),
+        BuildNativeFrame(0x9999, nullptr, "resolvedNull", 0x98)
+    });
+    liteDumper.SymbolizeFrames();
+    EXPECT_EQ(mapA->elf, nullptr); // released after mapA group is symbolized
+    EXPECT_EQ(mapB->elf, nullptr); // GetElf failed for nonexistent file
+    auto& framesTable = liteDumper.process_->GetNativeFramesTable();
+    ASSERT_EQ(framesTable.size(), 5u);
+    EXPECT_TRUE(framesTable.find(0x1100)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_TRUE(framesTable.find(0x1200)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x5100)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x5200)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x9999)->second.parseSymbolState.IsParseSymbolComplete());
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest019: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest020
+ * @tc.desc: test SymbolizeFrames with single frame table symbolizes and releases elf
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest020, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest020: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    liteDumper.request_.type = ProcessDumpType::DUMP_TYPE_DUMP_CATCH; // deadline is zero
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/lite_symbol_single.so");
+    ASSERT_NE(mapA, nullptr);
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    ASSERT_NE(keyThread, nullptr);
+    std::vector<DfxFrame> frames = {BuildNativeFrame(0x1100, mapA, "resolvedSingle", 0x10)};
+    liteDumper.AddFramesToNativeTable(frames);
+    keyThread->SetFrames({BuildNativeFrame(0x1100, mapA, "staleSingle", 0x99)});
+    liteDumper.process_->SetKeyThread(keyThread);
+    liteDumper.SymbolizeFrames();
+    EXPECT_EQ(mapA->elf, nullptr);
+    ASSERT_EQ(keyThread->GetFrames().size(), 1u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "resolvedSingle");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x10u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest020: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest021
+ * @tc.desc: test FillThreadsSymbol skips null key thread and null thread element
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest021, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest021: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    DfxFrame tableFrame = BuildNativeFrame(0x1000, nullptr, "resolvedDirect", 0x10);
+    tableFrame.parseSymbolState.SetParseSymbolState(true);
+    liteDumper.process_->AddNativeFramesTable(std::make_pair(0x1000, tableFrame));
+    auto otherThread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(otherThread, nullptr);
+    otherThread->SetFrames({BuildNativeFrame(0x1000, nullptr, "staleDirect", 0x99)});
+    liteDumper.process_->GetOtherThreads().push_back(nullptr);
+    liteDumper.process_->GetOtherThreads().push_back(otherThread);
+    DumpUtils::FillThreadsSymbol(*liteDumper.process_); // key thread is nullptr
+    EXPECT_EQ(liteDumper.process_->GetKeyThread(), nullptr);
+    ASSERT_EQ(otherThread->GetFrames().size(), 1u);
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcName, "resolvedDirect");
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcOffset, 0x10u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest021: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest022
+ * @tc.desc: test SymbolizeFrames fills symbols to key thread and other threads
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest022, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest022: start.";
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/lite_symbol_fill.so");
+    auto mapB = std::make_shared<DfxMap>(0x5000, 0x6000, 0, "r-xp", "/data/test/lite_symbol_fill_b.so");
+    ASSERT_NE(mapA, nullptr);
+    ASSERT_NE(mapB, nullptr);
+    liteDumper.AddFramesToNativeTable({
+        BuildNativeFrame(0x1100, mapA, "resolvedFuncA", 0x10),
+        BuildNativeFrame(0x9999, nullptr, "resolvedNull", 0x98),
+        BuildNativeFrame(0x5100, mapB, "resolvedFuncB", 0x30)
+    });
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    auto otherThread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(keyThread, nullptr);
+    ASSERT_NE(otherThread, nullptr);
+    keyThread->SetFrames({
+        BuildNativeFrame(0x1100, mapA, "staleKeyA", 0x99),
+        BuildNativeFrame(0x9999, nullptr, "staleKeyN", 0x98)
+    });
+    otherThread->SetFrames({BuildNativeFrame(0x5100, mapB, "staleOtherB", 0x96)});
+    liteDumper.process_->SetKeyThread(keyThread);
+    liteDumper.process_->GetOtherThreads().push_back(otherThread);
+    liteDumper.SymbolizeFrames();
+    ASSERT_EQ(keyThread->GetFrames().size(), 2u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "resolvedFuncA");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x10u);
+    EXPECT_EQ(keyThread->GetFrames().at(1).funcName, "staleKeyN");
+    EXPECT_EQ(keyThread->GetFrames().at(1).funcOffset, 0x98u);
+    ASSERT_EQ(otherThread->GetFrames().size(), 1u);
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcName, "staleOtherB");
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcOffset, 0x96u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest022: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest023
+ * @tc.desc: test SymbolizeFrames with dumpcatch type and far deadline waits for symbols
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest023, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest023: start.";
+    constexpr uint64_t farDeadlineMs = 60000; // 60s : wait time larger than symbol parse time
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    liteDumper.request_.type = ProcessDumpType::DUMP_TYPE_DUMP_CATCH;
+    liteDumper.expectedDumpFinishTime_ = GetAbsTimeMilliSeconds() + farDeadlineMs;
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/lite_symbol_deadline.so");
+    ASSERT_NE(mapA, nullptr);
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    ASSERT_NE(keyThread, nullptr);
+    std::vector<DfxFrame> frames = {BuildNativeFrame(0x1100, mapA, "resolvedDeadline", 0x10)};
+    liteDumper.AddFramesToNativeTable(frames);
+    keyThread->SetFrames({BuildNativeFrame(0x1100, mapA, "staleDeadline", 0x99)});
+    liteDumper.process_->SetKeyThread(keyThread);
+    liteDumper.SymbolizeFrames();
+    EXPECT_EQ(mapA->elf, nullptr);
+    ASSERT_EQ(keyThread->GetFrames().size(), 1u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "resolvedDeadline");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x10u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest023: end.";
+}
+
+/**
+ * @tc.name: LiteProcessDumpTest024
+ * @tc.desc: test SymbolizeFrames with dumpcatch type and arrived deadline cancels waiting
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, LiteProcessDumpTest024, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest024: start.";
+    constexpr uint64_t farWaitCostMs = 5000; // 5s : cancel path should return quickly
+    LiteProcessDumper liteDumper;
+    liteDumper.process_ = std::make_shared<DfxProcess>();
+    liteDumper.unwinder_ = std::make_shared<Unwinder>();
+    liteDumper.request_.type = ProcessDumpType::DUMP_TYPE_DUMP_CATCH;
+    liteDumper.expectedDumpFinishTime_ = GetAbsTimeMilliSeconds(); // deadline has arrived
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/lite_symbol_notime.so");
+    ASSERT_NE(mapA, nullptr);
+    liteDumper.AddFramesToNativeTable({
+        BuildNativeFrame(0x1100, mapA, "resolvedNoTime1", 0x10),
+        BuildNativeFrame(0x1200, mapA, "resolvedNoTime2", 0x20)
+    });
+    uint64_t startTime = GetTimeMilliSeconds();
+    liteDumper.SymbolizeFrames();
+    // symbol completion is not deterministic after cancellation, assert cost and table integrity
+    EXPECT_LT(GetTimeMilliSeconds() - startTime, farWaitCostMs);
+    EXPECT_EQ(liteDumper.process_->GetNativeFramesTable().size(), 2u);
+    GTEST_LOG_(INFO) << "LiteProcessDumpTest024: end.";
 }
 
 /**

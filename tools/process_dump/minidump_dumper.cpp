@@ -545,6 +545,7 @@ void MinidumpDumper::UnwindProcess()
     instance.SetSp(keyThread->GetStartOfStackMemory());
     unwinder_ = std::make_shared<Unwinder>(instance.CreateAccessors());
     unwinder_->EnableFillFrames(true);
+    unwinder_->EnableParseNativeSymbol(false);
 #if defined(PROCESSDUMP_MINIDEBUGINFO)
     UnwinderConfig::SetEnableMiniDebugInfo(true);
     UnwinderConfig::SetEnableLoadSymbolLazily(true);
@@ -558,9 +559,11 @@ void MinidumpDumper::UnwindProcess()
     unwinder_->SetMaps(dfxMaps_);
     unwinder_->Unwind(&request_.context);
     keyThread->SetFrames(unwinder_->GetFrames());
+    AddFramesToNativeTable(keyThread->GetFrames());
     faultStack_.SetLiteType(true);
     faultStack_.Collect(process_, request_, *unwinder_);
     UnwindOtherThread();
+    SymbolizeFrames();
 }
 
 void MinidumpDumper::UnwindOtherThread()
@@ -591,7 +594,30 @@ void MinidumpDumper::UnwindOtherThread()
         unwinder_->SetRegs(dfxThreadRegs);
         unwinder_->Unwind(&request_.context);
         dfxThread->SetFrames(unwinder_->GetFrames());
+        AddFramesToNativeTable(dfxThread->GetFrames());
     }
+}
+
+void MinidumpDumper::AddFramesToNativeTable(const std::vector<DfxFrame>& frames)
+{
+    for (const auto& frame : frames) {
+        if (!frame.isJsFrame) {
+            process_.AddNativeFramesTable(std::make_pair(frame.pc, frame));
+        }
+    }
+}
+
+void MinidumpDumper::SymbolizeFrames()
+{
+    if (unwinder_ == nullptr) {
+        return;
+    }
+    if (process_.GetNativeFramesTable().empty()) {
+        return;
+    }
+    DumpUtils::ConcurrentSymbolize(process_, *unwinder_, threadPool_);
+    threadPool_.Stop();
+    DumpUtils::FillThreadsSymbol(process_);
 }
 
 void MinidumpDumper::PrintDumpInfo()
