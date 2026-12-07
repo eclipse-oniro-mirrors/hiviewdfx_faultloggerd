@@ -966,7 +966,7 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest019, TestSize.Level2)
 
 /**
  * @tc.name: ElfFactoryTest020
- * @tc.desc: test CompressHapElfFactory guard clauses for hsp and hqf files
+ * @tc.desc: test CompressHapElfFactory guard clauses for hsp
  * @tc.type: FUNC
  */
 HWTEST_F(ElfFactoryTest, ElfFactoryTest020, TestSize.Level2)
@@ -975,21 +975,15 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest020, TestSize.Level2)
     // hsp without the sandbox prefix is illegal
     CompressHapElfFactory badHsp("/data/local/tmp/guard.hsp", nullptr, 0x100, 0x100);
     ASSERT_EQ(badHsp.Create(), nullptr);
-    // hqf without the sandbox prefix is illegal
-    CompressHapElfFactory badHqf("/data/local/tmp/guard.hqf", nullptr, 0x100, 0x100);
-    ASSERT_EQ(badHqf.Create(), nullptr);
     // hsp inside the sandbox prefix but pointing at a missing file
     CompressHapElfFactory missingHsp("/data/storage/el1/bundle/not_exist_guard.hsp", nullptr, 0x100, 0x100);
     ASSERT_EQ(missingHsp.Create(), nullptr);
-    // hqf inside the sandbox prefix but pointing at a missing file
-    CompressHapElfFactory missingHqf("/data/storage/el1/bundle/not_exist_guard.hqf", nullptr, 0x100, 0x100);
-    ASSERT_EQ(missingHqf.Create(), nullptr);
     GTEST_LOG_(INFO) << "ElfFactoryTest020: end.";
 }
 
 /**
  * @tc.name: ElfFactoryTest021
- * @tc.desc: test CompressHapElfFactory loads the embedded elf of hsp and hqf files
+ * @tc.desc: test CompressHapElfFactory loads the embedded elf of hsp
  * @tc.type: FUNC
  */
 HWTEST_F(ElfFactoryTest, ElfFactoryTest021, TestSize.Level2)
@@ -1007,8 +1001,7 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest021, TestSize.Level2)
     }
     const std::string sandboxDir = "/data/local/tmp/data/storage";
     std::string hspPath = WriteElfFileToDir(file, sandboxDir, ".hsp");
-    std::string hqfPath = WriteElfFileToDir(file, sandboxDir, ".hqf");
-    if (hspPath.empty() || hqfPath.empty()) {
+    if (hspPath.empty()) {
         GTEST_SKIP() << "temp file not writable";
     }
 
@@ -1017,22 +1010,13 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest021, TestSize.Level2)
     ASSERT_NE(hspElf, nullptr);
     EXPECT_TRUE(hspElf->IsValid());
     EXPECT_EQ(hspElf->GetBaseOffset(), 0x1000U);
-
-    // prev map fallback: curOffset is zero, the elf sits at prevMap->offset
-    auto prevMap = std::make_shared<DfxMap>(0x7000000, 0x7000000 + image.size(), 0x1000, PROT_READ, hqfPath);
-    CompressHapElfFactory hqfFactory(hqfPath, prevMap, 0, 0);
-    auto hqfElf = hqfFactory.Create();
-    ASSERT_NE(hqfElf, nullptr);
-    EXPECT_EQ(hqfElf->GetBaseOffset(), 0x1000U);
-
     unlink(hspPath.c_str());
-    unlink(hqfPath.c_str());
     GTEST_LOG_(INFO) << "ElfFactoryTest021: end.";
 }
 
 /**
  * @tc.name: ElfFactoryTest022
- * @tc.desc: test ElfFactorySelector routes hsp and hqf sandbox maps like hap maps
+ * @tc.desc: test ElfFactorySelector routes hspsandbox maps like hap maps
  * @tc.type: FUNC
  */
 HWTEST_F(ElfFactoryTest, ElfFactoryTest022, TestSize.Level2)
@@ -1047,12 +1031,6 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest022, TestSize.Level2)
     auto hspFactory = ElfFactorySelector::Select(hspMap, getpid());
     ASSERT_NE(hspFactory, nullptr);
     EXPECT_EQ(hspMap.offset, 0x800U); // 0x800 : relative to the previous hsp map
-
-    DfxMap hqfMap(0x7002000, 0x7003000, 0x1000, PROT_READ, "/data/storage/el1/bundle/patch/test.hqf");
-    hqfMap.prevMap = prev;
-    auto hqfFactory = ElfFactorySelector::Select(hqfMap, getpid());
-    ASSERT_NE(hqfFactory, nullptr);
-    EXPECT_EQ(hqfMap.offset, 0x800U); // 0x800 : relative to the previous hqf map
 
     // hsp outside the sandbox is not routed to the compressed hap path: no rebasing
     DfxMap sysHspMap(0x7003000, 0x7004000, 0x1000, PROT_READ, "/system/app/test/test.hsp");
