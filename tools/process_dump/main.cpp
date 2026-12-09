@@ -121,6 +121,7 @@ static bool ParseParameters(int argc, char *argv[])
             DFXLOGE("invalid pid: %{public}ld", pid);
             return false;
         }
+        alarm(LITE_PROCESSDUMP_TIMEOUT);
         DFXLOGI("start lite processdump");
         OHOS::HiviewDFX::LiteProcessDumper liteProcessDumper;
         liteProcessDumper.Dump(static_cast<int>(pid));
