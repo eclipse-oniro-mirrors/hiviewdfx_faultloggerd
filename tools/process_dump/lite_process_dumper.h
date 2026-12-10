@@ -59,6 +59,7 @@ private:
     void UnwindOtherThread();
 
     void PrintAll();
+    void AnnotateReasonHints(std::string& reason);
     void PrintHeader();
     void PrintThreadInfo();
     void PrintOtherThreadInfo();

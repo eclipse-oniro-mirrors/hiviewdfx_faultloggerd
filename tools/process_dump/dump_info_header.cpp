@@ -38,11 +38,6 @@
 #include "cppcrash_info_collector.h"
 namespace OHOS {
 namespace HiviewDFX {
-namespace {
-#ifndef PAGE_SIZE
-constexpr size_t PAGE_SIZE = 4096;
-#endif
-}
 REGISTER_DUMP_INFO_CLASS(DumpInfoHeader);
 
 void DumpInfoHeader::Collect(DfxProcess& process, const ProcessDumpRequest& request, Unwinder& unwinder)
@@ -144,10 +139,8 @@ std::string DumpInfoHeader::GetReasonInfo(const ProcessDumpRequest& request, Dfx
     std::string reasonInfo = DfxSignal::PrintSignal(request.siginfo);
     do {
         uint64_t addr = reinterpret_cast<uint64_t>(request.siginfo.si_addr);
-        if (request.siginfo.si_signo == SIGSEGV &&
-            (request.siginfo.si_code == SEGV_MAPERR || request.siginfo.si_code == SEGV_ACCERR)) {
-            if (addr < PAGE_SIZE) {
-                reasonInfo += " probably caused by NULL pointer dereference";
+        if (DumpUtils::IsSigsegvMemFault(request.siginfo)) {
+            if (DumpUtils::AppendNullDerefHint(reasonInfo, addr)) {
                 break;
             }
             if (process.GetKeyThread() == nullptr) {
@@ -164,21 +157,7 @@ std::string DumpInfoHeader::GetReasonInfo(const ProcessDumpRequest& request, Dfx
                 break;
             }
 #endif
-            std::vector<std::shared_ptr<DfxMap>> map;
-            std::string elfName;
-            if (process.GetKeyThread()->GetThreadInfo().tid == process.GetProcessInfo().pid) {
-                elfName = "[stack]";
-            } else {
-                elfName = StringPrintf("[anon:stack:%d]", process.GetKeyThread()->GetThreadInfo().tid);
-            }
-            if (!maps.FindMapsByName(elfName, map) || map[0] == nullptr) {
-                break;
-            }
-            if (addr < map[0]->begin && map[0]->begin - addr <= PAGE_SIZE) {
-                reasonInfo += StringPrintf(
-                    " current thread stack low address = %" PRIX64_ADDR ", probably caused by stack-buffer-overflow",
-                    map[0]->begin);
-            }
+            DumpUtils::AppendStackOverflowHint(reasonInfo, addr, process, maps);
         } else if (request.siginfo.si_signo == SIGSYS && request.siginfo.si_code == SYS_SECCOMP) {
             reasonInfo += StringPrintf(" syscall number is %d", request.siginfo.si_syscall);
         } else if (request.type == ProcessDumpType::DUMP_TYPE_FILE_DELETE) {

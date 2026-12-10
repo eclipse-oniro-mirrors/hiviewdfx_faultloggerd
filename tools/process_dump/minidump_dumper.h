@@ -47,6 +47,7 @@ private:
     void ConfigureMinidumpParser(MinidumpParser& minidumpParser);
     bool TransferData(int srcFd, int dstFd);
     bool GenerateMinidump(int pid, pid_t pipeFd, bool enableMinidump);
+    void AnnotateReasonHints();
     void UnwindProcess();
     void UnwindOtherThread();
     void PrintDumpInfo();

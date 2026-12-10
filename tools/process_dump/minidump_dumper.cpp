@@ -75,6 +75,7 @@ bool MinidumpDumper::Dump(int pid, int pipeFd, bool enableMinidump, bool enableM
             ReportCrashNoLog(summary);
             return false;
         }
+        AnnotateReasonHints();
         UnwindProcess();
         PrintDumpInfo();
         DfxBufferWriter::GetInstance().WriteFormatCrashInfo();
@@ -505,6 +506,20 @@ bool MinidumpDumper::GenerateMinidump(int pid, pid_t pipeFd, bool enableMinidump
     process_.SetCrashLogConfig(crashLogConfig);
     DFXLOGI("successfully transferred minidump data for pid=%{public}d", pid);
     return true;
+}
+
+void MinidumpDumper::AnnotateReasonHints()
+{
+    if (!DumpUtils::IsSigsegvMemFault(request_.siginfo)) {
+        return;
+    }
+    uint64_t addr = reinterpret_cast<uint64_t>(request_.siginfo.si_addr);
+    std::string reason = process_.GetReason();
+    bool isNullDeref = DumpUtils::AppendNullDerefHint(reason, addr);
+    if (!isNullDeref && dfxMaps_ != nullptr) {
+        DumpUtils::AppendStackOverflowHint(reason, addr, process_, *dfxMaps_);
+    }
+    process_.SetReason(reason);
 }
 
 void MinidumpDumper::UnwindProcess()

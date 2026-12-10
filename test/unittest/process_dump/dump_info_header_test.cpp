@@ -23,6 +23,7 @@
 #include "dfx_define.h"
 #include "dfx_test_util.h"
 #include "dfx_util.h"
+#include "dump_utils.h"
 #include "decorative_dump_info.h"
 
 using namespace OHOS::HiviewDFX;
@@ -387,5 +388,117 @@ HWTEST_F(DumpInfoHeaderTest, DumpInfoHeaderTest008_FileDeleteInodeId, TestSize.L
     ASSERT_TRUE(CheckContent(result, "inode_id:4321", true));
     process.Detach();
     GTEST_LOG_(INFO) << "DumpInfoHeaderTest008_FileDeleteInodeId: end.";
+}
+
+/**
+ * @tc.name: DumpInfoHeaderTest009_StackOverflowBelowStackMap
+ * @tc.desc: fault addr within one page below the [stack] map low boundary appends
+ *           stack-buffer-overflow hint (pdump scenario: ffrt fields are zero)
+ * @tc.type: FUNC
+ */
+HWTEST_F(DumpInfoHeaderTest, DumpInfoHeaderTest009_StackOverflowBelowStackMap, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest009_StackOverflowBelowStackMap: start.";
+    pid_t pid = getpid();
+    DfxProcess process;
+    process.InitProcessInfo(pid, pid, getuid(), "test_process");
+    process.keyThread_ = DfxThread::Create(pid, pid, pid, false);
+    // crash mode parses all maps, so the non-exec [stack] map is available
+    Unwinder unwinder(pid, pid, true);
+    auto maps = unwinder.GetMaps();
+    ASSERT_NE(maps, nullptr);
+    std::vector<std::shared_ptr<DfxMap>> stackMaps;
+    ASSERT_TRUE(maps->FindMapsByName("[stack]", stackMaps));
+    ASSERT_NE(stackMaps[0], nullptr);
+    // 4 bytes below the [stack] low boundary, within one page
+    uint64_t faultAddr = stackMaps[0]->begin - sizeof(uint32_t);
+
+    std::string reason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    DumpUtils::AppendStackOverflowHint(reason, faultAddr, process, *maps);
+    ASSERT_TRUE(reason.find("current thread stack low address = ") != std::string::npos);
+    ASSERT_TRUE(reason.find("probably caused by stack-buffer-overflow") != std::string::npos);
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest009_StackOverflowBelowStackMap: end.";
+}
+
+/**
+ * @tc.name: DumpInfoHeaderTest010_NullDerefLowAddr
+ * @tc.desc: fault addr below PAGE_SIZE appends null pointer hint, no
+ *           stack-buffer-overflow hint is appended for the same addr, and a
+ *           PAGE_SIZE-or-above addr appends nothing
+ * @tc.type: FUNC
+ */
+HWTEST_F(DumpInfoHeaderTest, DumpInfoHeaderTest010_NullDerefLowAddr, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest010_NullDerefLowAddr: start.";
+    pid_t pid = getpid();
+    DfxProcess process;
+    process.InitProcessInfo(pid, pid, getuid(), "test_process");
+    process.keyThread_ = DfxThread::Create(pid, pid, pid, false);
+    // crash mode parses all maps, so the non-exec [stack] map is available
+    Unwinder unwinder(pid, pid, true);
+    auto maps = unwinder.GetMaps();
+    ASSERT_NE(maps, nullptr);
+    constexpr uintptr_t nullPointerLikeAddr = 0x8; // 0x8: below PAGE_SIZE
+    std::string reason = "Signal:SIGSEGV(SEGV_MAPERR)";
+    ASSERT_TRUE(DumpUtils::AppendNullDerefHint(reason, nullPointerLikeAddr));
+    ASSERT_TRUE(reason.find("probably caused by NULL pointer dereference") != std::string::npos);
+    DumpUtils::AppendStackOverflowHint(reason, nullPointerLikeAddr, process, *maps);
+    ASSERT_TRUE(reason.find("stack-buffer-overflow") == std::string::npos);
+    constexpr uint64_t highFaultAddr = 0x10000; // 0x10000: 64KB, above PAGE_SIZE
+    std::string highAddrReason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    ASSERT_FALSE(DumpUtils::AppendNullDerefHint(highAddrReason, highFaultAddr));
+    ASSERT_EQ(highAddrReason, "Signal:SIGSEGV(SEGV_ACCERR)");
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest010_NullDerefLowAddr: end.";
+}
+
+/**
+ * @tc.name: DumpInfoHeaderTest011_FarBelowStackNoHint
+ * @tc.desc: fault addr far below the [stack] map low boundary (more than one page) appends
+ *           no hint, avoiding false positive
+ * @tc.type: FUNC
+ */
+HWTEST_F(DumpInfoHeaderTest, DumpInfoHeaderTest011_FarBelowStackNoHint, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest011_FarBelowStackNoHint: start.";
+    pid_t pid = getpid();
+    DfxProcess process;
+    process.InitProcessInfo(pid, pid, getuid(), "test_process");
+    process.keyThread_ = DfxThread::Create(pid, pid, pid, false);
+    // crash mode parses all maps, so the non-exec [stack] map is available
+    Unwinder unwinder(pid, pid, true);
+    auto maps = unwinder.GetMaps();
+    ASSERT_NE(maps, nullptr);
+    std::vector<std::shared_ptr<DfxMap>> stackMaps;
+    ASSERT_TRUE(maps->FindMapsByName("[stack]", stackMaps));
+    ASSERT_NE(stackMaps[0], nullptr);
+    constexpr uintptr_t farBelowOffset = 0x10000; // 0x10000: 64KB, far more than one page
+    uint64_t faultAddr = stackMaps[0]->begin - farBelowOffset;
+
+    std::string reason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    DumpUtils::AppendStackOverflowHint(reason, faultAddr, process, *maps);
+    ASSERT_EQ(reason, "Signal:SIGSEGV(SEGV_ACCERR)");
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest011_FarBelowStackNoHint: end.";
+}
+
+/**
+ * @tc.name: DumpInfoHeaderTest012_NullKeyThreadNoHint
+ * @tc.desc: null key thread appends no hint and does not crash
+ * @tc.type: FUNC
+ */
+HWTEST_F(DumpInfoHeaderTest, DumpInfoHeaderTest012_NullKeyThreadNoHint, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest012_NullKeyThreadNoHint: start.";
+    pid_t pid = getpid();
+    DfxProcess process;
+    process.InitProcessInfo(pid, pid, getuid(), "test_process");
+    // keyThread is intentionally not set
+    Unwinder unwinder(pid, pid, true);
+    auto maps = unwinder.GetMaps();
+    ASSERT_NE(maps, nullptr);
+    constexpr uintptr_t faultAddr = 0x10000; // 0x10000: 64KB, any valid fault addr
+    std::string reason = "Signal:SIGSEGV(SEGV_ACCERR)";
+    DumpUtils::AppendStackOverflowHint(reason, faultAddr, process, *maps);
+    ASSERT_EQ(reason, "Signal:SIGSEGV(SEGV_ACCERR)");
+    GTEST_LOG_(INFO) << "DumpInfoHeaderTest012_NullKeyThreadNoHint: end.";
 }
 }

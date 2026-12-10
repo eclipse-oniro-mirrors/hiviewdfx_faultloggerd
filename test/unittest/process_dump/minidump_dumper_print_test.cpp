@@ -750,3 +750,93 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest099, TestSize.Level2)
     EXPECT_TRUE(collectedRegs.find("Registers:\n") != 0);
 }
 
+/**
+ * @tc.name: MinidumpDumperTest116
+ * @tc.desc: test AnnotateReasonHints appends stack-buffer-overflow hint when fault addr is
+ *           within one page below the [stack] map from the minidump maps stream
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest116, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.CollectDumpHeaderInfo(getpid());
+    dumper.process_.SetKeyThread(DfxThread::Create(getpid(), getpid(), getpid(), false));
+
+    // [stack] map starts at 0x7000
+    std::string mapsBuffer = "7000-9000 rw-p 00000000 00:00 0 [stack]\n";
+    dumper.dfxMaps_ = DfxMaps::CreateByBuffer(std::string(), mapsBuffer);
+    ASSERT_NE(dumper.dfxMaps_, nullptr);
+
+    constexpr uintptr_t faultAddr = 0x6ff0; // 0x6ff0: 16 bytes below the [stack] low boundary
+    siginfo_t siginfo = {};
+    siginfo.si_signo = SIGSEGV;
+    siginfo.si_code = SEGV_ACCERR;
+    siginfo.si_addr = reinterpret_cast<void*>(faultAddr);
+    dumper.request_.siginfo = siginfo;
+    dumper.process_.SetReason(DfxSignal::PrintSignal(siginfo));
+
+    dumper.AnnotateReasonHints();
+
+    std::string reason = dumper.process_.GetReason();
+    EXPECT_TRUE(reason.find("current thread stack low address = ") != std::string::npos);
+    EXPECT_TRUE(reason.find("probably caused by stack-buffer-overflow") != std::string::npos);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest117
+ * @tc.desc: test AnnotateReasonHints keeps bare reason when a non-SIGSEGV crash has a
+ *           fault addr within one page below the [stack] map
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest117, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.CollectDumpHeaderInfo(getpid());
+    dumper.process_.SetKeyThread(DfxThread::Create(getpid(), getpid(), getpid(), false));
+
+    // [stack] map starts at 0x7000
+    std::string mapsBuffer = "7000-9000 rw-p 00000000 00:00 0 [stack]\n";
+    dumper.dfxMaps_ = DfxMaps::CreateByBuffer(std::string(), mapsBuffer);
+    ASSERT_NE(dumper.dfxMaps_, nullptr);
+
+    constexpr uintptr_t faultAddr = 0x6ff0; // 0x6ff0: 16 bytes below the [stack] low boundary
+    siginfo_t siginfo = {};
+    siginfo.si_signo = SIGABRT;
+    siginfo.si_code = SI_TKILL;
+    siginfo.si_addr = reinterpret_cast<void*>(faultAddr);
+    dumper.request_.siginfo = siginfo;
+    std::string bareReason = DfxSignal::PrintSignal(siginfo);
+    dumper.process_.SetReason(bareReason);
+
+    dumper.AnnotateReasonHints();
+
+    EXPECT_EQ(dumper.process_.GetReason(), bareReason);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest118
+ * @tc.desc: test AnnotateReasonHints appends null pointer dereference hint when fault
+ *           addr is below PAGE_SIZE
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest118, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.CollectDumpHeaderInfo(getpid());
+    dumper.process_.SetKeyThread(DfxThread::Create(getpid(), getpid(), getpid(), false));
+    dumper.dfxMaps_ = std::make_shared<DfxMaps>();
+
+    constexpr uintptr_t faultAddr = 0x8; // 0x8: below PAGE_SIZE
+    siginfo_t siginfo = {};
+    siginfo.si_signo = SIGSEGV;
+    siginfo.si_code = SEGV_MAPERR;
+    siginfo.si_addr = reinterpret_cast<void*>(faultAddr);
+    dumper.request_.siginfo = siginfo;
+    dumper.process_.SetReason(DfxSignal::PrintSignal(siginfo));
+
+    dumper.AnnotateReasonHints();
+
+    std::string reason = dumper.process_.GetReason();
+    EXPECT_TRUE(reason.find("probably caused by NULL pointer dereference") != std::string::npos);
+    EXPECT_TRUE(reason.find("stack-buffer-overflow") == std::string::npos);
+}

@@ -38,6 +38,10 @@ public:
     static void NotifyOperateResult(ProcessDumpRequest& request, int result);
     static bool IsSelinuxPermissive(void);
     static std::string GetBuildInfo();
+    static bool IsSigsegvMemFault(const siginfo_t& siginfo);
+    static bool AppendNullDerefHint(std::string& reason, uint64_t addr);
+    static void AppendStackOverflowHint(std::string& reason, uint64_t addr,
+        DfxProcess& process, DfxMaps& maps);
 };
 } // namespace HiviewDFX
 } // namespace OHOS

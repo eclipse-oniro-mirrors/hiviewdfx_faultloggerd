@@ -24,12 +24,14 @@
 #include <selinux/selinux.h>
 #endif
 
+#include "dfx_cutil.h"
 #include "dfx_frame_formatter.h"
 #include "dfx_kernel_stack.h"
 #include "dfx_log.h"
 #include "dfx_trace.h"
 #include "dfx_util.h"
 #include "dfx_offline_parser.h"
+#include "string_printf.h"
 #ifndef is_ohos_lite
 #ifndef DFX_UPDATER_PROCESSDUMP
 #include "bundle_mgr_interface.h"
@@ -44,6 +46,9 @@
 namespace OHOS {
 namespace HiviewDFX {
 namespace {
+#ifndef PAGE_SIZE
+constexpr size_t PAGE_SIZE = 4096;
+#endif
 const char *const BLOCK_CRASH_PROCESS = "faultloggerd.priv.block_crash_process.enabled";
 // defined in alltypes.h
 #define DFX_MUTEX_TYPE u.i[0]
@@ -326,6 +331,44 @@ std::string DumpUtils::GetBuildInfo()
     return version != nullptr ? version : "Unknown";
 #endif
     return "Unknown";
+}
+
+bool DumpUtils::IsSigsegvMemFault(const siginfo_t& siginfo)
+{
+    return siginfo.si_signo == SIGSEGV &&
+        (siginfo.si_code == SEGV_MAPERR || siginfo.si_code == SEGV_ACCERR);
+}
+
+bool DumpUtils::AppendNullDerefHint(std::string& reason, uint64_t addr)
+{
+    if (addr >= PAGE_SIZE) {
+        return false;
+    }
+    reason += " probably caused by NULL pointer dereference";
+    return true;
+}
+
+void DumpUtils::AppendStackOverflowHint(std::string& reason, uint64_t addr,
+    DfxProcess& process, DfxMaps& maps)
+{
+    if (process.GetKeyThread() == nullptr) {
+        DFXLOGW("%{public}s is nullptr", "keyThread_");
+        return;
+    }
+    std::vector<std::shared_ptr<DfxMap>> map;
+    std::string elfName;
+    if (process.GetKeyThread()->GetThreadInfo().tid == process.GetProcessInfo().pid) {
+        elfName = "[stack]";
+    } else {
+        elfName = StringPrintf("[anon:stack:%d]", process.GetKeyThread()->GetThreadInfo().tid);
+    }
+    if (!maps.FindMapsByName(elfName, map) || map[0] == nullptr) {
+        return;
+    }
+    if (addr < map[0]->begin && map[0]->begin - addr <= PAGE_SIZE) {
+        reason += StringPrintf(" current thread stack low address = %" PRIX64_ADDR
+            ", probably caused by stack-buffer-overflow", map[0]->begin);
+    }
 }
 } // namespace HiviewDFX
 } // namespace OHOS
