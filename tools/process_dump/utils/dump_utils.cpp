@@ -263,7 +263,7 @@ void DumpUtils::WaitForFork(pid_t pid, pid_t& childPid)
 {
     DFXLOGI("start wait fork event happen");
     int waitStatus = 0;
-    pid_t result = waitpid(pid, &waitStatus, 0); // wait fork event
+    pid_t result = waitpid(pid, &waitStatus, 0);
     if (result != pid) {
         DFXLOGE("waitpid failed, expected pid:%{public}d, got:%{public}d", pid, result);
         return;
