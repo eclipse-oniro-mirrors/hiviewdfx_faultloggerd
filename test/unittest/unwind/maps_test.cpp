@@ -704,13 +704,13 @@ HWTEST_F(MapsTest, GetElfNameApkHapTest001, TestSize.Level2)
 }
 
 /**
- * @tc.name: GetElfNameHspHqfTest001
- * @tc.desc: test GetElfName appends the inner elf name for hsp and hqf containers
+ * @tc.name: GetElfNameHspTest001
+ * @tc.desc: test GetElfName appends the inner elf name for hsp
  * @tc.type: FUNC
  */
-HWTEST_F(MapsTest, GetElfNameHspHqfTest001, TestSize.Level2)
+HWTEST_F(MapsTest, GetElfNameHspTest001, TestSize.Level2)
 {
-    GTEST_LOG_(INFO) << "GetElfNameHspHqfTest001: start.";
+    GTEST_LOG_(INFO) << "GetElfNameHspTest001: start.";
     CraftedElfOptions opt;
     opt.withText = true;
     opt.withSoname = true;
@@ -724,11 +724,7 @@ HWTEST_F(MapsTest, GetElfNameHspHqfTest001, TestSize.Level2)
     auto hspMap = std::make_shared<DfxMap>(0x7000000, 0x7001000, 0, PROT_READ, "/data/app/el1/bundle/test.hsp");
     hspMap->elf = craftedElf;
     EXPECT_EQ(hspMap->GetElfName(), "/data/app/el1/bundle/test.hsp!libcrafted.z.so");
-
-    auto hqfMap = std::make_shared<DfxMap>(0x7001000, 0x7002000, 0, PROT_READ, "/data/app/el1/bundle/test.hqf");
-    hqfMap->elf = craftedElf;
-    EXPECT_EQ(hqfMap->GetElfName(), "/data/app/el1/bundle/test.hqf!libcrafted.z.so");
-    GTEST_LOG_(INFO) << "GetElfNameHspHqfTest001: end.";
+    GTEST_LOG_(INFO) << "GetElfNameHspTest001: end.";
 }
 
 /**

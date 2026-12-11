@@ -281,7 +281,8 @@ bool DfxMaps::IsArkHapMapItem(const std::string& name)
         return false;
     }
     // For example:"[anon:ArkTS Code:/system/etc/abc/arkui/node.abc]"
-    if (IsHapLikeFile(name) || StartsWith(name, "[anon:ArkTS Code:/") || EndsWith(name, ".abc")) {
+    if (IsHapLikeFile(name) || EndsWith(name, ".hqf") ||
+        StartsWith(name, "[anon:ArkTS Code:/") || EndsWith(name, ".abc")) {
         return true;
     }
     return false;
