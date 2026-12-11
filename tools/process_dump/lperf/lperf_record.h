@@ -33,6 +33,7 @@ private:
     int OnSubCommand();
     void PrepareLperfEvent();
     void SymbolicRecord(LperfRecordSample& record);
+    void ReportFirstEmptyCallchain(const LperfRecordSampleData& data);
 
     LperfEvents lperfEvents_;
     std::unique_ptr<StackPrinter> stackPrinter_ = nullptr;
@@ -41,6 +42,7 @@ private:
     unsigned int frequency_ = 0;
     int pid_ = 0;
     std::vector<int> tids_ = {};
+    bool emptyCallchainLogged_ = false;
 };
 
 template<typename T>
