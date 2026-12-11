@@ -758,6 +758,12 @@ int32_t LiteProcDumperService::OnRequest(const std::string& socketName, int32_t 
 bool MiniDumpService::Filter(const std::string &socketName, int32_t connectionFd,
     const MiniDumpRequestData &requestData)
 {
+    // processdump marks the crashing pid on behalf of the target via the crash socket.
+    // Other dump services already trust this socket, so skip the self credential check.
+    if (socketName == SERVER_CRASH_SOCKET_NAME) {
+        return true;
+    }
+
     struct ucred creds{};
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return false;

@@ -78,7 +78,6 @@
 static struct ProcessDumpRequest *g_request = NULL;
 
 static long g_blockExit = 0;
-static long g_unwindResult = 0;
 static atomic_int g_dumpCount = 0;
 static int g_dumpState = 0;
 
@@ -186,7 +185,6 @@ static bool GetFfrtCoroutineStack(void** stackAddr, size_t* stackSize)
 
 static void ResetFlags(void)
 {
-    g_unwindResult = 0;
     g_blockExit = 0;
 }
 
@@ -493,7 +491,6 @@ static void ForkProcessdump(uint64_t startTime)
         }
         if (endTime == 0 || endTime > curTime) {
             g_request->blockCrashExitAddr = (intptr_t)&g_blockExit;
-            g_request->unwindResultAddr = (intptr_t)&g_unwindResult;
             DFX_ExecDump();
         } else {
             DFXLOGI("current has spend all time, not execl processdump");
@@ -730,14 +727,7 @@ static void ReadUnwindFinishMsg(int signo)
         return;
     }
 
-    DFXLOGI("crash processdump unwind finish, unwind success Flag %{public}ld, blockFlag %{public}ld",
-        g_unwindResult, g_blockExit);
-    if (g_unwindResult == CRASH_UNWIND_SUCCESS_FLAG) {
-        (void)SetDieCatch(CRASH_SNAPSHOT_FLAG, false);
-#ifndef is_ohos_lite
-        RequestSetMinidumpToCrashLog(false, getpid());
-#endif
-    }
+    DFXLOGI("crash processdump unwind finish, blockFlag %{public}ld", g_blockExit);
     if (g_blockExit == CRASH_BLOCK_EXIT_FLAG) {
         syscall(SYS_tgkill, g_request->nsPid, g_request->tid, SIGSTOP);
     }
@@ -749,7 +739,6 @@ static int ProcessDump(int signo)
     bool isCrash = !IsDumpSignal(signo);
     if (isCrash) {
         ResetFlags();
-        (void)SetDieCatch(CRASH_SNAPSHOT_FLAG, true);
 #ifndef is_ohos_lite
         HiLogRecordSnapshot(HILOG_SNAPSHOT_LINES, g_request->timeStamp);
 #endif
@@ -803,7 +792,7 @@ static void ForkLiteCrashHandler(struct ProcessDumpRequest *request)
         alarm(PRVI_FORK_ALARM_TIME_S);
         LiteCrashHandler(request);
         sigprocmask(SIG_BLOCK, &mask, NULL);
-        _exit(0);
+        _exit(PROCESS_NORMAL_EXIT);
     } else if (childPid < 0) {
         DFXLOGE("Failed to fork lite crash Handler.");
         return;
@@ -839,7 +828,7 @@ bool DumpPrviProcess(int signo, struct ProcessDumpRequest *request)
     pid_t pid = ForkBySyscall();
     if (pid == 0) {
         ForkLiteCrashHandler(request);
-        _exit(0);
+        _exit(PROCESS_NORMAL_EXIT);
     }
     int ret = WaitProcessExitTimeout(pid, WAITPID_TIMEOUT, true);
     UnmapMemoryOnce(mmapSize);

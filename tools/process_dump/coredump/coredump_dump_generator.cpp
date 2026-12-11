@@ -18,7 +18,7 @@
 #include "coredump_header_writer.h"
 #include "coredump_mapping_manager.h"
 #include "coredump_note_segment_writer.h"
-#include "dump_utils.h"
+#include "faultlog_client.h"
 #include "faultloggerd_client.h"
 
 namespace OHOS {
@@ -60,8 +60,9 @@ void CoredumpGenerator::FinishCoredump(bool ret)
     DFXLOGI("%{public}s bundlerName %{public}s", __func__, fileName.c_str());
     FinishCoredumpCb(coredumpProc_.targetPid, fileName, retCode);
 
-    if (CoredumpController::IsHwasanCoredumpEnabled()) {
-        DumpUtils::InfoCrashUnwindResult(request_, true);
+    if (request_.type == ProcessDumpType::DUMP_TYPE_CPP_CRASH &&
+        CoredumpController::IsHwasanCoredumpEnabled()) {
+        RequestSetMinidumpToCrashLogByDumper(false, request_.pid);
     }
 }
 

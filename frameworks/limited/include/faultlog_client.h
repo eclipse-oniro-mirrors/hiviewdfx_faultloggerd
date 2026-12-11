@@ -53,12 +53,22 @@ AT_SYMBOL_HIDDEN int32_t RequestLimitedProcessDump(int pid);
 int32_t RequestSetMiniDump(bool able);
 
 /**
- * @brief SetMinidumpToCrashLog
+ * @brief SetMinidumpToCrashLog by the process itself,
+ *        routing the request via the main socket with self credential check
  * @param enable true to enable minidump, false to disable minidump
  * @param pid process ID
  * @return if success return 0, otherwise return the error code
  */
 int32_t RequestSetMinidumpToCrashLog(bool enable, pid_t pid);
+
+/**
+ * @brief SetMinidumpToCrashLog on behalf of the target pid by processdump,
+ *        routing the request via the trusted crash socket
+ * @param enable true to enable minidump, false to disable minidump
+ * @param pid process ID
+ * @return if success return 0, otherwise return the error code
+ */
+int32_t RequestSetMinidumpToCrashLogByDumper(bool enable, pid_t pid);
 
 #ifdef __cplusplus
 }

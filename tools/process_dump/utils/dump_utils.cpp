@@ -238,17 +238,6 @@ std::string DumpUtils::GetSelfBundleName()
     return "";
 }
 
-void DumpUtils::InfoCrashUnwindResult(const ProcessDumpRequest& request, bool isUnwindSucc)
-{
-    if (!isUnwindSucc) {
-        return;
-    }
-    if (ptrace(PTRACE_POKEDATA, request.nsPid, reinterpret_cast<void*>(request.unwindResultAddr),
-        CRASH_UNWIND_SUCCESS_FLAG) < 0) {
-        DFXLOGE("pok unwind success flag to nsPid %{public}d fail %{public}s", request.nsPid, strerror(errno));
-    }
-}
-
 bool IsBlockCrashProcess()
 {
 #ifndef is_ohos_lite

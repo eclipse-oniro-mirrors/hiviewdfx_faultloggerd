@@ -863,7 +863,10 @@ bool LiteCrashHandler(struct ProcessDumpRequest *request)
                 break;
             }
         }
-        ret = CollectArkWebJitSymbol(pipeWriteFd, arkWebJitSymbolAddr);
+        // no ArkWeb JIT region is the common case, not a handoff failure
+        if (arkWebJitSymbolAddr != 0 && !CollectArkWebJitSymbol(pipeWriteFd, arkWebJitSymbolAddr)) {
+            ret = false;
+        }
     } while (false);
     syscall(SYS_close, pipeWriteFd);
     UnregisterAllocator();
