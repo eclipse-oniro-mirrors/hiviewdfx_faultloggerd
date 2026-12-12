@@ -751,12 +751,12 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest099, TestSize.Level2)
 }
 
 /**
- * @tc.name: MinidumpDumperTest116
+ * @tc.name: MinidumpDumperTest123
  * @tc.desc: test AnnotateReasonHints appends stack-buffer-overflow hint when fault addr is
  *           within one page below the [stack] map from the minidump maps stream
  * @tc.type: FUNC
  */
-HWTEST_F(MinidumpDumperTest, MinidumpDumperTest116, TestSize.Level2)
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest123, TestSize.Level2)
 {
     MinidumpDumper dumper;
     dumper.CollectDumpHeaderInfo(getpid());
@@ -783,12 +783,12 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest116, TestSize.Level2)
 }
 
 /**
- * @tc.name: MinidumpDumperTest117
+ * @tc.name: MinidumpDumperTest124
  * @tc.desc: test AnnotateReasonHints keeps bare reason when a non-SIGSEGV crash has a
  *           fault addr within one page below the [stack] map
  * @tc.type: FUNC
  */
-HWTEST_F(MinidumpDumperTest, MinidumpDumperTest117, TestSize.Level2)
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest124, TestSize.Level2)
 {
     MinidumpDumper dumper;
     dumper.CollectDumpHeaderInfo(getpid());
@@ -814,12 +814,12 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest117, TestSize.Level2)
 }
 
 /**
- * @tc.name: MinidumpDumperTest118
+ * @tc.name: MinidumpDumperTest125
  * @tc.desc: test AnnotateReasonHints appends null pointer dereference hint when fault
  *           addr is below PAGE_SIZE
  * @tc.type: FUNC
  */
-HWTEST_F(MinidumpDumperTest, MinidumpDumperTest118, TestSize.Level2)
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest125, TestSize.Level2)
 {
     MinidumpDumper dumper;
     dumper.CollectDumpHeaderInfo(getpid());

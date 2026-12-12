@@ -351,3 +351,187 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest113, TestSize.Level2)
     dumper.ReportCrashNoLog("invalid core signal:9");
 }
 
+/**
+ * @tc.name: MinidumpDumperTest116
+ * @tc.desc: test AddFramesToNativeTable filters js frames and only adds native frames
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest116, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    auto thread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(thread, nullptr);
+    DfxFrame jsFrame = BuildNativeFrame(0x1111, nullptr, "jsFunc", 0);
+    jsFrame.isJsFrame = true;
+    DfxFrame nativeFrame = BuildNativeFrame(0x2222, nullptr, "nativeFunc", 0x10);
+    std::vector<DfxFrame> frames = {jsFrame, nativeFrame};
+    thread->SetFrames(frames);
+    dumper.AddFramesToNativeTable(thread->GetFrames());
+    auto& framesTable = dumper.process_.GetNativeFramesTable();
+    EXPECT_EQ(framesTable.size(), 1u);
+    EXPECT_TRUE(framesTable.find(0x1111) == framesTable.end());
+    auto iter = framesTable.find(0x2222);
+    ASSERT_TRUE(iter != framesTable.end());
+    EXPECT_EQ(iter->second.funcName, "nativeFunc");
+    EXPECT_EQ(iter->second.funcOffset, 0x10u);
+    dumper.AddFramesToNativeTable(std::vector<DfxFrame>());
+    EXPECT_EQ(framesTable.size(), 1u);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest117
+ * @tc.desc: test SymbolizeFrames with null unwinder returns without symbolizing
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest117, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.process_.AddNativeFramesTable(
+        std::make_pair(0x1000, BuildNativeFrame(0x1000, nullptr, "originFunc", 0)));
+    dumper.SymbolizeFrames(); // unwinder_ is nullptr
+    auto& framesTable = dumper.process_.GetNativeFramesTable();
+    auto iter = framesTable.find(0x1000);
+    ASSERT_TRUE(iter != framesTable.end());
+    EXPECT_FALSE(iter->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_EQ(iter->second.funcName, "originFunc");
+}
+
+/**
+ * @tc.name: MinidumpDumperTest118
+ * @tc.desc: test SymbolizeFrames with empty frames table returns without filling symbols
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest118, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.unwinder_ = std::make_shared<Unwinder>();
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    ASSERT_NE(keyThread, nullptr);
+    keyThread->SetFrames({BuildNativeFrame(0x1000, nullptr, "staleFunc", 0x99)});
+    dumper.process_.SetKeyThread(keyThread);
+    dumper.SymbolizeFrames(); // frames table is empty
+    EXPECT_TRUE(dumper.process_.GetNativeFramesTable().empty());
+    ASSERT_EQ(keyThread->GetFrames().size(), 1u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "staleFunc");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x99u);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest119
+ * @tc.desc: test SymbolizeFrames groups frames by map and releases elf after each group
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest119, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.unwinder_ = std::make_shared<Unwinder>();
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/minidump_symbol_a.so");
+    auto mapB = std::make_shared<DfxMap>(0x5000, 0x6000, 0, "r-xp", "/data/test/minidump_symbol_b.so");
+    ASSERT_NE(mapA, nullptr);
+    ASSERT_NE(mapB, nullptr);
+    dumper.AddFramesToNativeTable({
+        BuildNativeFrame(0x1100, mapA, "resolvedFuncA", 0x10),
+        BuildNativeFrame(0x1200, mapA, "resolvedFuncA2", 0x20),
+        BuildNativeFrame(0x5100, mapB, "resolvedFuncB", 0x30),
+        BuildNativeFrame(0x5200, mapB, "resolvedFuncB2", 0x40),
+        BuildNativeFrame(0x9999, nullptr, "resolvedNull", 0x98)
+    });
+    dumper.SymbolizeFrames();
+    EXPECT_EQ(mapA->elf, nullptr); // released after mapA group is symbolized
+    EXPECT_EQ(mapB->elf, nullptr); // GetElf failed for nonexistent file, elf keeps null
+    auto& framesTable = dumper.process_.GetNativeFramesTable();
+    ASSERT_EQ(framesTable.size(), 5u);
+    EXPECT_TRUE(framesTable.find(0x1100)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_TRUE(framesTable.find(0x1200)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x5100)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x5200)->second.parseSymbolState.IsParseSymbolComplete());
+    EXPECT_FALSE(framesTable.find(0x9999)->second.parseSymbolState.IsParseSymbolComplete());
+}
+
+/**
+ * @tc.name: MinidumpDumperTest120
+ * @tc.desc: test SymbolizeFrames with single frame table symbolizes and releases elf
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest120, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.unwinder_ = std::make_shared<Unwinder>();
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/minidump_symbol_single.so");
+    ASSERT_NE(mapA, nullptr);
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    ASSERT_NE(keyThread, nullptr);
+    std::vector<DfxFrame> frames = {BuildNativeFrame(0x1100, mapA, "resolvedSingle", 0x10)};
+    dumper.AddFramesToNativeTable(frames);
+    keyThread->SetFrames({BuildNativeFrame(0x1100, mapA, "staleSingle", 0x99)});
+    dumper.process_.SetKeyThread(keyThread);
+    dumper.SymbolizeFrames();
+    EXPECT_EQ(mapA->elf, nullptr);
+    ASSERT_EQ(keyThread->GetFrames().size(), 1u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "resolvedSingle");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x10u);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest121
+ * @tc.desc: test FillThreadsSymbol skips null key thread and null thread element
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest121, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    DfxFrame tableFrame = BuildNativeFrame(0x1000, nullptr, "resolvedDirect", 0x10);
+    tableFrame.parseSymbolState.SetParseSymbolState(true);
+    dumper.process_.AddNativeFramesTable(std::make_pair(0x1000, tableFrame));
+    auto otherThread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(otherThread, nullptr);
+    otherThread->SetFrames({BuildNativeFrame(0x1000, nullptr, "staleDirect", 0x99)});
+    dumper.process_.GetOtherThreads().push_back(nullptr);
+    dumper.process_.GetOtherThreads().push_back(otherThread);
+    DumpUtils::FillThreadsSymbol(dumper.process_); // key thread is nullptr
+    EXPECT_EQ(dumper.process_.GetKeyThread(), nullptr);
+    ASSERT_EQ(otherThread->GetFrames().size(), 1u);
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcName, "resolvedDirect");
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcOffset, 0x10u);
+}
+
+/**
+ * @tc.name: MinidumpDumperTest122
+ * @tc.desc: test SymbolizeFrames fills symbols to key thread and other threads
+ * @tc.type: FUNC
+ */
+HWTEST_F(MinidumpDumperTest, MinidumpDumperTest122, TestSize.Level2)
+{
+    MinidumpDumper dumper;
+    dumper.unwinder_ = std::make_shared<Unwinder>();
+    auto mapA = BuildTestMapWithElf(0x1000, 0x2000, "/data/test/minidump_symbol_fill.so");
+    auto mapB = std::make_shared<DfxMap>(0x5000, 0x6000, 0, "r-xp", "/data/test/minidump_symbol_fill_b.so");
+    ASSERT_NE(mapA, nullptr);
+    ASSERT_NE(mapB, nullptr);
+    dumper.AddFramesToNativeTable({
+        BuildNativeFrame(0x1100, mapA, "resolvedFuncA", 0x10),
+        BuildNativeFrame(0x9999, nullptr, "resolvedNull", 0x98),
+        BuildNativeFrame(0x5100, mapB, "resolvedFuncB", 0x30)
+    });
+    auto keyThread = DfxThread::Create(getpid(), getpid(), getpid(), false);
+    auto otherThread = DfxThread::Create(getpid(), 100, 100, false);
+    ASSERT_NE(keyThread, nullptr);
+    ASSERT_NE(otherThread, nullptr);
+    keyThread->SetFrames({
+        BuildNativeFrame(0x1100, mapA, "staleKeyA", 0x99),
+        BuildNativeFrame(0x9999, nullptr, "staleKeyN", 0x98)
+    });
+    otherThread->SetFrames({BuildNativeFrame(0x5100, mapB, "staleOtherB", 0x96)});
+    dumper.process_.SetKeyThread(keyThread);
+    dumper.process_.GetOtherThreads().push_back(otherThread);
+    dumper.SymbolizeFrames();
+    ASSERT_EQ(keyThread->GetFrames().size(), 2u);
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcName, "resolvedFuncA");
+    EXPECT_EQ(keyThread->GetFrames().at(0).funcOffset, 0x10u);
+    EXPECT_EQ(keyThread->GetFrames().at(1).funcName, "staleKeyN");
+    EXPECT_EQ(keyThread->GetFrames().at(1).funcOffset, 0x98u);
+    ASSERT_EQ(otherThread->GetFrames().size(), 1u);
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcName, "staleOtherB");
+    EXPECT_EQ(otherThread->GetFrames().at(0).funcOffset, 0x96u);
+}
+

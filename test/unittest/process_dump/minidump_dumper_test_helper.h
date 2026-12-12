@@ -26,6 +26,7 @@
 #include "cppcrash_info_collector.h"
 #include "dfx_buffer_writer.h"
 #include "dfx_dump_request.h"
+#include "dfx_elf.h"
 #include "dfx_maps.h"
 #include "dfx_regs.h"
 #include "dfx_signal.h"
@@ -84,6 +85,27 @@ inline std::string BuildMDStringData(const uint16_t* name, uint32_t nameLen)
     std::string data(reinterpret_cast<const char*>(&mdStr), sizeof(uint32_t));
     data += std::string(reinterpret_cast<const char*>(name), (nameLen + 1) * 2);
     return data;
+}
+
+inline DfxFrame BuildNativeFrame(uint64_t pc, const std::shared_ptr<DfxMap>& map,
+    const std::string& funcName, uint64_t funcOffset)
+{
+    DfxFrame frame;
+    frame.pc = pc;
+    frame.map = map;
+    frame.funcName = funcName;
+    frame.funcOffset = funcOffset;
+    return frame;
+}
+
+inline std::shared_ptr<DfxMap> BuildTestMapWithElf(uint64_t begin, uint64_t end, const std::string& name)
+{
+    auto map = std::make_shared<DfxMap>(begin, end, 0, "r-xp", name);
+    if (map != nullptr) {
+        // inject a cached elf so that GetElf returns it without touching the file system
+        map->elf = std::make_shared<DfxElf>();
+    }
+    return map;
 }
 
 inline std::string BuildFullCrashLogEsrInfo(pid_t pid)

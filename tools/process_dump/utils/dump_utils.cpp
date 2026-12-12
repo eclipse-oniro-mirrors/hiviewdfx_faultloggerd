@@ -32,6 +32,8 @@
 #include "dfx_util.h"
 #include "dfx_offline_parser.h"
 #include "string_printf.h"
+#include "crash_exception.h"
+#include "string_util.h"
 #ifndef is_ohos_lite
 #ifndef DFX_UPDATER_PROCESSDUMP
 #include "bundle_mgr_interface.h"
@@ -368,6 +370,70 @@ void DumpUtils::AppendStackOverflowHint(std::string& reason, uint64_t addr,
     if (addr < map[0]->begin && map[0]->begin - addr <= PAGE_SIZE) {
         reason += StringPrintf(" current thread stack low address = %" PRIX64_ADDR
             ", probably caused by stack-buffer-overflow", map[0]->begin);
+    }
+}
+
+void DumpUtils::ConcurrentSymbolize(DfxProcess& process, Unwinder& unwinder, ThreadPool& threadPool,
+    uint64_t* smoParseTime)
+{
+    auto& framesTable = process.GetNativeFramesTable();
+    if (framesTable.empty()) {
+        return;
+    }
+    constexpr size_t threadPoolCapacity = 3;
+    threadPool.Start(threadPoolCapacity);
+    using FramesTableIterator = std::map<uint64_t, DfxFrame>::iterator;
+    auto addTask = [&threadPool, &unwinder, smoParseTime] (FramesTableIterator left,
+        FramesTableIterator right) {
+        // tasks run on worker threads, only pointers and values are captured here
+        threadPool.AddTask([&unwinder, smoParseTime, left, right] () mutable {
+            DFX_TRACE_SCOPED("ParseSymbol:%s", left->second.mapName.c_str());
+            uint64_t smoStartTime = 0;
+            bool isSmoMap = (smoParseTime != nullptr) && StartsWith(left->second.mapName, ADLT_PATH_NAME_START);
+            if (isSmoMap) {
+                smoStartTime = GetTimeMillisec();
+            }
+            auto leftMap = left->second.map;
+            while (left != right) {
+                unwinder.ParseFrameSymbol(left->second);
+                left++;
+            }
+            // release elf of current map to reduce peak memory after all its frames are symbolized
+            if (leftMap != nullptr) {
+                leftMap->ReleaseElf();
+            }
+            if (isSmoMap) {
+                __atomic_add_fetch(smoParseTime, GetTimeMillisec() - smoStartTime, __ATOMIC_RELAXED);
+            }
+        });
+    };
+    // frames table is sorted by pc, so frames of the same map are adjacent
+    auto left = framesTable.begin(); // left boundary of sliding window
+    auto initialLeft = left;
+    auto end = framesTable.end();
+    for (auto right = ++initialLeft; right != end; ++right) {
+        // if map of right boundary equal to left, right boundary moves right one step
+        if (left->second.map == right->second.map) {
+            continue;
+        }
+        // if not equal, add elements of the sliding window to task
+        addTask(left, right);
+        left = right; // left moves to the location of right
+    }
+    addTask(left, end); // add the element between left and end to the task
+}
+
+void DumpUtils::FillThreadsSymbol(DfxProcess& process)
+{
+    auto& framesTable = process.GetNativeFramesTable();
+    auto keyThread = process.GetKeyThread();
+    if (keyThread != nullptr) {
+        keyThread->FillSymbol(framesTable);
+    }
+    for (const auto& thread : process.GetOtherThreads()) {
+        if (thread != nullptr) {
+            thread->FillSymbol(framesTable);
+        }
     }
 }
 } // namespace HiviewDFX

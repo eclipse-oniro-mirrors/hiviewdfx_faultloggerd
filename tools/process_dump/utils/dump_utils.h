@@ -19,6 +19,7 @@
 #include "dfx_dump_request.h"
 #include "dfx_process.h"
 #include "dfx_thread.h"
+#include "thread_pool.h"
 #include <cinttypes>
 #include <memory>
 namespace OHOS {
@@ -42,6 +43,9 @@ public:
     static bool AppendNullDerefHint(std::string& reason, uint64_t addr);
     static void AppendStackOverflowHint(std::string& reason, uint64_t addr,
         DfxProcess& process, DfxMaps& maps);
+    static void ConcurrentSymbolize(DfxProcess& process, Unwinder& unwinder, ThreadPool& threadPool,
+        uint64_t* smoParseTime = nullptr);
+    static void FillThreadsSymbol(DfxProcess& process);
 };
 } // namespace HiviewDFX
 } // namespace OHOS

@@ -16,12 +16,14 @@
 #ifndef LITE_PROCESS_DUMPER_H
 #define LITE_PROCESS_DUMPER_H
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "dfx_maps.h"
 #include "dfx_regs.h"
 #include "dfx_dump_request.h"
+#include "thread_pool.h"
 #include "unwinder.h"
 #include "decorative_dump_info.h"
 
@@ -57,6 +59,9 @@ private:
     void InitProcess();
     void Unwind();
     void UnwindOtherThread();
+    void AddFramesToNativeTable(const std::vector<DfxFrame>& frames);
+    void SymbolizeFrames();
+    void WaitParseSymbols();
 
     void PrintAll();
     void AnnotateReasonHints(std::string& reason);
@@ -92,6 +97,7 @@ private:
     bool isJsonDump_ = false;
     uint64_t expectedDumpFinishTime_ = 0;
     FaultStack faultStack_;
+    ThreadPool threadPool_;
 };
 } // namespace HiviewDFX
 } // namespace OHOS

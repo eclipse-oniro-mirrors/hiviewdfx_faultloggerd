@@ -16,13 +16,16 @@
 #ifndef MINIDUMP_DUMPER_H
 #define MINIDUMP_DUMPER_H
 #ifndef is_ohos_lite
+#include <map>
 #include <string>
 #include <vector>
 #include <sys/types.h>
 
+#include "dfx_frame.h"
 #include "dfx_maps.h"
 #include "dfx_regs.h"
 #include "dfx_dump_request.h"
+#include "thread_pool.h"
 #include "unwinder.h"
 #include "decorative_dump_info.h"
 #include "minidump_parser.h"
@@ -50,6 +53,8 @@ private:
     void AnnotateReasonHints();
     void UnwindProcess();
     void UnwindOtherThread();
+    void AddFramesToNativeTable(const std::vector<DfxFrame>& frames);
+    void SymbolizeFrames();
     void PrintDumpInfo();
     void PrintHeader();
     void PrintThreadInfo();
@@ -67,6 +72,7 @@ private:
     SmartFd outputFdGuard_;
     std::shared_ptr<DfxMaps> dfxMaps_;
     std::shared_ptr<Unwinder> unwinder_;
+    ThreadPool threadPool_;
     FaultStack faultStack_;
 };
 } // namespace HiviewDFX
