@@ -533,7 +533,6 @@ static void DFX_InstallSignalHandler(void)
 
     InitSignalHandlerMutex();
 
-    (void)SetDieCatch(CRASH_SNAPSHOT_FLAG, true);
     InitCallbackItems();
     struct signal_chain_action sigchain = {
         .sca_sigaction = DFX_SigchainHandler,
@@ -716,11 +715,6 @@ int DfxNotifyWatchdogThreadStart(const char* signalStr)
         sigfillset(&sigchain.sca_mask);
         add_special_handler_at_last(signo, &sigchain);
     }
-    if (!DFX_SetDumpableState()) {
-        return -1;
-    }
-    (void)SetDieCatch(CRASH_SNAPSHOT_FLAG, true);
-    DFX_RestoreDumpableState();
     return 0;
 }
 

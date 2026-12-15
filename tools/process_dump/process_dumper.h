@@ -65,6 +65,7 @@ private:
     void UpdateConfigByRequest();
     void WriteDumpResIfNeed(const DumpErrorCode& resDump);
     void PrintDumpInfo(DumpErrorCode& dumpRes);
+    void HandleCppCrashUnwindResult(int unwindSuccessCnt);
     DumpErrorCode WaitParseSymbols();
     std::vector<std::string> FindDumpInfoByType(const ProcessDumpType& dumpType);
     int ReadVmPid();

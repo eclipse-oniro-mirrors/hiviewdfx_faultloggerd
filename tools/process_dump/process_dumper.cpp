@@ -63,6 +63,9 @@
 #include "dfx_trace.h"
 #include "directory_ex.h"
 #include "elapsed_time.h"
+#if !defined(is_ohos_lite) && !defined(DFX_UPDATER_PROCESSDUMP)
+#include "faultlog_client.h"
+#endif
 #include "faultloggerd_client.h"
 #ifndef HISYSEVENT_DISABLE
 #include "hisysevent.h"
@@ -465,11 +468,7 @@ void ProcessDumper::PrintDumpInfo(DumpErrorCode& dumpRes)
     }
 
     DFXLOGI("unwind success thread count(%{public}d)", unwindSuccessCnt);
-    if (request_.type == ProcessDumpType::DUMP_TYPE_CPP_CRASH) {
-        DumpUtils::InfoCrashUnwindResult(request_, unwindSuccessCnt > 0);
-        DumpUtils::BlockCrashProcExit(request_);
-        ReportToAbilityManagerService(*process_, request_);
-    }
+    HandleCppCrashUnwindResult(unwindSuccessCnt);
     if (!DumpUtils::IsSelinuxPermissive() && request_.uid > MIN_HAP_UID) {
         process_->Detach();  // crash scene
         crashDetachTime_ = GetTimeMillisec();
@@ -483,6 +482,20 @@ void ProcessDumper::PrintDumpInfo(DumpErrorCode& dumpRes)
     if (!isJsonDump_) { // isJsonDump_ will print after format json
         dumpInfo->Print(*process_, request_, *unwinder_);
     }
+}
+
+void ProcessDumper::HandleCppCrashUnwindResult(int unwindSuccessCnt)
+{
+    if (request_.type != ProcessDumpType::DUMP_TYPE_CPP_CRASH) {
+        return;
+    }
+#if !defined(is_ohos_lite) && !defined(DFX_UPDATER_PROCESSDUMP)
+    if (unwindSuccessCnt > 0) {
+        RequestSetMinidumpToCrashLogByDumper(false, request_.pid);
+    }
+#endif
+    DumpUtils::BlockCrashProcExit(request_);
+    ReportToAbilityManagerService(*process_, request_);
 }
 
 void ProcessDumper::ReadAppLog()

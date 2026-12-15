@@ -278,6 +278,60 @@ HWTEST_F(FaultloggerdClientTest, RequestSetMinidumpToCrashLogTest002, TestSize.L
 }
 
 /**
+ * @tc.name: RequestSetMinidumpToCrashLogByDumperTest001
+ * @tc.desc: test RequestSetMinidumpToCrashLogByDumper enable
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultloggerdClientTest, RequestSetMinidumpToCrashLogByDumperTest001, TestSize.Level2)
+{
+    if (ExecuteCommands("uname").find("Linux") != std::string::npos) {
+        return;
+    }
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest001: start.";
+    int32_t ret = RequestSetMinidumpToCrashLogByDumper(true, getpid());
+    EXPECT_EQ(ret, ResponseCode::REQUEST_SUCCESS);
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest001: end.";
+}
+
+/**
+ * @tc.name: RequestSetMinidumpToCrashLogByDumperTest002
+ * @tc.desc: test RequestSetMinidumpToCrashLogByDumper disable
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultloggerdClientTest, RequestSetMinidumpToCrashLogByDumperTest002, TestSize.Level2)
+{
+    if (ExecuteCommands("uname").find("Linux") != std::string::npos) {
+        return;
+    }
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest002: start.";
+    int32_t ret = RequestSetMinidumpToCrashLogByDumper(false, getpid());
+    EXPECT_EQ(ret, ResponseCode::REQUEST_SUCCESS);
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest002: end.";
+}
+
+/**
+ * @tc.name: RequestSetMinidumpToCrashLogByDumperTest003
+ * @tc.desc: ByDumper marks a non-self pid via the trusted crash socket; BySelf rejects it
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultloggerdClientTest, RequestSetMinidumpToCrashLogByDumperTest003, TestSize.Level2)
+{
+    if (ExecuteCommands("uname").find("Linux") != std::string::npos) {
+        return;
+    }
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest003: start.";
+    auto& svc = MinidumpManagerService::GetInstance();
+    pid_t otherPid = getpid() + 1; // a pid other than the caller
+    int32_t ret = RequestSetMinidumpToCrashLogByDumper(false, otherPid);
+    EXPECT_EQ(ret, ResponseCode::REQUEST_SUCCESS);
+    EXPECT_TRUE(svc.IsDisableMinidumpToCrashLog(otherPid));
+    ret = RequestSetMinidumpToCrashLog(false, otherPid);
+    EXPECT_EQ(ret, ResponseCode::REQUEST_REJECT);
+    (void)RequestSetMinidumpToCrashLogByDumper(true, otherPid); // cleanup the foreign pid
+    GTEST_LOG_(INFO) << "RequestSetMinidumpToCrashLogByDumperTest003: end.";
+}
+
+/**
  * @tc.name: MiniDumpRequestDataFieldTest001
  * @tc.desc: test MiniDumpRequestData enableMinidumpToCrashLog field
  * @tc.type: FUNC

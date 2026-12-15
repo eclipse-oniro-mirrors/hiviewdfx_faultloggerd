@@ -187,7 +187,7 @@ static bool ReadFileDescriptorFromSocket(int sockfd, int* fd)
     return true;
 }
 
-static int32_t RequestServer(const void *buf, int len, int* fd)
+static int32_t RequestServerBySocketName(const void *buf, int len, int* fd, const char* socketName)
 {
     int32_t retCode = DEFAULT_ERROR_CODE;
     if (buf == NULL || len <= 0) {
@@ -196,7 +196,7 @@ static int32_t RequestServer(const void *buf, int len, int* fd)
     }
 
     int sockfd = -1;
-    if (!StartConnect(SERVER_SOCKET_NAME, CRASHDUMP_SOCKET_TIMEOUT, &sockfd)) {
+    if (!StartConnect(socketName, CRASHDUMP_SOCKET_TIMEOUT, &sockfd)) {
         DFXLOGE("StartConnect(%{public}d) failed", sockfd);
         CloseSocket(sockfd);
         return CONNECT_FAILED;
@@ -226,6 +226,11 @@ static int32_t RequestServer(const void *buf, int len, int* fd)
     }
     CloseSocket(sockfd);
     return retCode;
+}
+
+static int32_t RequestServer(const void *buf, int len, int* fd)
+{
+    return RequestServerBySocketName(buf, len, fd, SERVER_SOCKET_NAME);
 }
 
 int32_t RequestLimitedPipeFd(const int32_t pipeType, int* pipeFd, int pid, const char* procName)
@@ -299,7 +304,7 @@ int32_t RequestSetMiniDump(bool able)
 #endif
 }
 
-int32_t RequestSetMinidumpToCrashLog(bool enable, pid_t pid)
+static int32_t SetMinidumpToCrashLogBySocketName(bool enable, pid_t pid, const char* socketName)
 {
 #ifndef is_ohos_lite
     MiniDumpRequestData request = {0};
@@ -309,8 +314,18 @@ int32_t RequestSetMinidumpToCrashLog(bool enable, pid_t pid)
     request.uid = getuid();
     request.enableMinidump = -1;
     request.enableMinidumpToCrashLog = (int8_t)enable;
-    return RequestServer(&request, sizeof(request), NULL);
+    return RequestServerBySocketName(&request, sizeof(request), NULL, socketName);
 #else
     return DEFAULT_ERROR_CODE;
 #endif
+}
+
+int32_t RequestSetMinidumpToCrashLog(bool enable, pid_t pid)
+{
+    return SetMinidumpToCrashLogBySocketName(enable, pid, SERVER_SOCKET_NAME);
+}
+
+int32_t RequestSetMinidumpToCrashLogByDumper(bool enable, pid_t pid)
+{
+    return SetMinidumpToCrashLogBySocketName(enable, pid, SERVER_CRASH_SOCKET_NAME);
 }

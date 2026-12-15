@@ -145,8 +145,6 @@ struct ProcessDumpRequest {
     int childPipeFd[2];
     /** whether block source process pid */
     intptr_t blockCrashExitAddr;
-    /** whether processdump unwind crash success */
-    intptr_t unwindResultAddr;
     uintptr_t crashObj;
     uint64_t crashLogConfig;
     bool isSigAction;
@@ -174,7 +172,6 @@ typedef struct ThreadDumpRequest {
 
 static const int MAX_DUMP_THREAD_NUM = 500;
 static const int CRASH_BLOCK_EXIT_FLAG  = 0x13579BDF;
-static const int CRASH_UNWIND_SUCCESS_FLAG = 0x2468ACEF;
 #ifdef __cplusplus
 }
 #endif
