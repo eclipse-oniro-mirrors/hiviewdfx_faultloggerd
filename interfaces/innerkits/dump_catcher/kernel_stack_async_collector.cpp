@@ -79,7 +79,7 @@ KernelStackAsyncCollector::KernelResult KernelStackAsyncCollector::GetProcessSta
 {
     int expected = asyncCount_.load();
     do {
-        if (expected > maxAsyncTaskNum_) {
+        if (expected >= maxAsyncTaskNum_) {
             DFXLOGE("GetProcessStackWithTimeout fail, overlimit pid:%{public}d count:%{public}d",
                 pid, static_cast<int>(asyncCount_));
             return KernelResult {STACK_OVER_LIMIT};
@@ -125,7 +125,7 @@ bool KernelStackAsyncCollector::NotifyStartCollect(int pid)
 {
     int expected = asyncCount_.load();
     do {
-        if (expected > maxAsyncTaskNum_) {
+        if (expected >= maxAsyncTaskNum_) {
             DFXLOGE("NotifyStartCollect fail, overlimit pid:%{public}d count:%{public}d",
                 pid, static_cast<int>(asyncCount_));
             return false;

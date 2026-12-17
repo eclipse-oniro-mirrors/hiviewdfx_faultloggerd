@@ -294,8 +294,8 @@ extern "C" int GetAsyncStackMode()
 
 extern "C" int GetCurrentChainedAsyncContext(DfxAsyncCtx buffer[], size_t sz)
 {
-    if (sz == 0) {
-        DFXLOGW("GetCurrentChainedAsyncContext sz is 0");
+    if (buffer == nullptr || sz == 0) {
+        DFXLOGW("GetCurrentChainedAsyncContext buffer is nullptr or sz is 0");
         return 0;
     }
     return DfxAsyncContextManager::Instance()->GetCurrentChainedContext(buffer, sz);

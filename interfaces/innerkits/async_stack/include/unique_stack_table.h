@@ -141,6 +141,7 @@ public:
 
     uint32_t GetTabelSize()
     {
+        std::shared_lock<std::shared_mutex> readlock(structureMutex_);
         return stackTable_.tableSize;
     }
 

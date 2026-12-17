@@ -86,25 +86,25 @@ bool UniqueStackTable::SwitchExternalBuffer(void* buffer, size_t size)
 
 bool UniqueStackTable::InitWithExternalBuffer(void* buffer, size_t size)
 {
+    constexpr size_t maxExternalSize = (static_cast<size_t>(MAX_NODES_CNT) + 1) * sizeof(Node);
+    if (buffer == nullptr || size > maxExternalSize) {
+        DFXLOGW("InitWithExternalBuffer invalid buffer(nullptr) or size(%{public}zu)!\n", size);
+        return false;
+    }
     std::unique_lock<std::shared_mutex> writelock(structureMutex_);
     if (snapshot_) {
         DFXLOGW("External buffer already initialized!\n");
         return false;
     }
+    uint32_t newTotalNodes = ((size / sizeof(Node)) >> 1) << 1; // make it even.
+    if (newTotalNodes == 0) {
+        return false;
+    }
     snapshot_ = std::make_unique<StackTable>();
     std::swap(*snapshot_, stackTable_);
     stackTable_.availableIndex = 1;
-    stackTable_.totalNodes = ((size / sizeof(Node)) >> 1) << 1; // make it even.
-    if (stackTable_.totalNodes > MAX_NODES_CNT) {
-        DFXLOGW("Hashtable size limit, initial value too large!\n");
-        snapshot_.reset();
-        return false;
-    }
-    stackTable_.availableNodes = stackTable_.totalNodes;
-    if (stackTable_.availableNodes == 0) {
-        snapshot_.reset();
-        return false;
-    }
+    stackTable_.totalNodes = newTotalNodes;
+    stackTable_.availableNodes = newTotalNodes;
     constexpr int mb = 1024 * 1024;
     if (size <= mb) {
         deconflictTimes_ = INIT_DECONFLICT_ALLOWED;

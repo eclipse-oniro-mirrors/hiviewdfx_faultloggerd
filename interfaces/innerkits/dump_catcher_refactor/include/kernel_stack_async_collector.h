@@ -60,7 +60,7 @@ private:
     static bool CheckProcessValid(int pid);
     static ErrorCode ToErrCode(int kernelErr);
 
-    static constexpr int maxAsyncTaskNum_ = 2;
+    static constexpr int maxAsyncTaskNum_ = 3;
     static std::atomic<int> asyncCount_;
 
     std::future<KernelResult> stackFuture_;

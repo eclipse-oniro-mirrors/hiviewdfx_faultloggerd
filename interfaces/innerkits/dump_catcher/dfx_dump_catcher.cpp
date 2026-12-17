@@ -345,7 +345,7 @@ static bool IsBitOn(const std::string& content, const std::string& filed, int si
         return false;
     }
     std::string num = content.substr(pos, 16);
-    uint64_t hexValue = strtoul(num.c_str(), nullptr, 16);
+    uint64_t hexValue = strtoull(num.c_str(), nullptr, 16);
     uint64_t mask = 1ULL << (signal - 1);
 
     return (hexValue & mask) != 0;
@@ -669,11 +669,14 @@ bool DfxDumpCatcher::Impl::DumpCatch(int pid, int tid, std::string& msg, size_t 
 
 bool DfxDumpCatcher::Impl::DumpCatchFd(int pid, int tid, std::string& msg, int fd, size_t maxFrameNums)
 {
-    bool ret = false;
-    ret = DumpCatch(pid, tid, msg, maxFrameNums, false);
+    bool ret = DumpCatch(pid, tid, msg, maxFrameNums, false);
     if (fd > 0) {
         ssize_t writeRet = OHOS_TEMP_FAILURE_RETRY(write(fd, msg.c_str(), msg.length()));
-        ret = writeRet > 0;
+        if (writeRet < 0 || static_cast<size_t>(writeRet) != msg.length()) {
+            DFXLOGW("DumpCatchFd :: write to fd incomplete, writeRet(%{public}zd), " \
+                "msgLength(%{public}zu), errno(%{public}d).", writeRet, msg.length(), errno);
+            ret = false;
+        }
     }
     return ret;
 }
@@ -798,11 +801,10 @@ bool DfxDumpCatcher::Impl::HandlePollEvents(int pid, const struct pollfd (&readF
         }
 
         if ((static_cast<uint32_t>(readFd.revents) & POLLIN) != POLLIN) {
-            if (bPipeConnect && ((static_cast<uint32_t>(readFd.revents) & POLLERR) ||
-                (static_cast<uint32_t>(readFd.revents) & POLLHUP))) {
+            bool hasErr = (static_cast<uint32_t>(readFd.revents) & POLLERR) != 0;
+            bool hasHupEvt = (static_cast<uint32_t>(readFd.revents) & POLLHUP) != 0;
+            if (hasHupEvt || (bPipeConnect && hasErr)) {
                 eventRet = false;
-                pipeData.resMsg.append("Result: poll events error.\n");
-                break;
             }
             continue;
         }
@@ -819,6 +821,9 @@ bool DfxDumpCatcher::Impl::HandlePollEvents(int pid, const struct pollfd (&readF
         }
     }
 
+    if (!eventRet) {
+        pipeData.resMsg.append("Result: poll events error.\n");
+    }
     if ((eventRet == false) || (bufRet == false) || (resRet == true) || hasHup) {
         DFXLOGI("eventRet:%{public}d bufRet:%{public}d resRet:%{public}d hasHup:%{public}d",
             eventRet, bufRet, resRet, hasHup);
@@ -845,15 +850,16 @@ int DfxDumpCatcher::Impl::DumpRemotePoll(int pid, const int timeout, DumpCatcher
     bool hasCollectStack = false;
     do {
         int pRet = poll(readFds, fdsSize, remainTime);
-        if (pRet <= 0 && !hasCollectStack) {
-            notifyCollect_ = stackKit_.NotifyStartCollect(pid);
-            hasCollectStack = true;
-        }
         if (pRet < 0) {
             isContinue = HandlePollError(endTime, remainTime, pollRet, pipeData.resMsg);
-            continue;
         } else if (pRet == 0) {
             isContinue = HandlePollTimeout(endTime, remainTime, pollRet, pipeData.resMsg);
+        }
+        if (pRet <= 0) {
+            if (!hasCollectStack) {
+                notifyCollect_ = stackKit_.NotifyStartCollect(pid);
+                hasCollectStack = true;
+            }
             continue;
         }
         if (!HandlePollEvents(pid, readFds, bPipeConnect, pollRet, pipeData)) {

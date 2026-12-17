@@ -671,7 +671,7 @@ HWTEST_F(DumpCatcherInterfacesTest, DumpCatcherInterfacesTest024, TestSize.Level
     std::string msg = "";
     bool ret = dumplog.DumpCatchFd(applyPid, 9999, msg, 1);
     GTEST_LOG_(INFO) << ret;
-    EXPECT_EQ(ret, true) << "DumpCatcherInterfacesTest024 Failed";
+    EXPECT_EQ(ret, false) << "DumpCatcherInterfacesTest024 Failed";
     GTEST_LOG_(INFO) << "DumpCatcherInterfacesTest024: end.";
 }
 
@@ -687,7 +687,7 @@ HWTEST_F(DumpCatcherInterfacesTest, DumpCatcherInterfacesTest025, TestSize.Level
     std::string msg = "";
     bool ret = dumplog.DumpCatchFd(getpid(), 9999, msg, 1);
     GTEST_LOG_(INFO) << ret;
-    EXPECT_EQ(ret, true) << "DumpCatcherInterfacesTest025 Failed";
+    EXPECT_EQ(ret, false) << "DumpCatcherInterfacesTest025 Failed";
     GTEST_LOG_(INFO) << "DumpCatcherInterfacesTest025: end.";
 }
 

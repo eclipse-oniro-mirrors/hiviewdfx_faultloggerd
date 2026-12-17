@@ -392,6 +392,9 @@ private:
     UnwindContext context_;
     uintptr_t interruptPc_ {0};
     uintptr_t bytecodePc_ {0};
+#if defined(ENABLE_MIXSTACK)
+    uint64_t jsFrameChainIndex_ {0};
+#endif
 };
 
 // for local
@@ -1170,16 +1173,15 @@ bool Unwinder::Impl::UnwindArkFrame(StepFrame& frame, const std::shared_ptr<DfxM
         return true;
     }
     if (map->IsStaticArkExecutable() || frame.frameType == FrameType::STATIC_JS_FRAME) {
-        static uint64_t frameIndex = 0;
         if (map->IsStaticArkExecutable()) {
             frame.frameType = FrameType::STATIC_JS_FRAME;
-            frameIndex = 0;
+            jsFrameChainIndex_ = 0;
         }
-        if (!StepArkJsFrame(frame, frameIndex)) {
+        if (!StepArkJsFrame(frame, jsFrameChainIndex_)) {
             DFXLOGE("Failed to step static ark Js frame, pc: %{private}p", reinterpret_cast<void *>(frame.pc));
             return false;
         }
-        frameIndex++;
+        jsFrameChainIndex_++;
         stopUnwind = true;
     } else if (map->IsArkExecutable() || frame.frameType == FrameType::JS_FRAME) {
         if (!StepArkJsFrame(frame)) {
@@ -1225,8 +1227,13 @@ void Unwinder::Impl::StepToNextFpIfNeed()
         return;
     }
     uintptr_t fpStepPc = 0;
-    uintptr_t pcPtr = regs_->GetFp() + sizeof(uintptr_t);
-    memory_->Read<uintptr_t>(pcPtr, &fpStepPc, false);
+    uintptr_t pcPtr = 0;
+    if (__builtin_add_overflow(regs_->GetFp(), sizeof(uintptr_t), &pcPtr)) {
+        return;
+    }
+    if (!memory_->Read<uintptr_t>(pcPtr, &fpStepPc, false)) {
+        return;
+    }
     // if the pc which is step by fp is duplicated with the current frame, update fp val to next frame
     if (regs_->GetPc() == fpStepPc) {
         auto fp = regs_->GetFp();

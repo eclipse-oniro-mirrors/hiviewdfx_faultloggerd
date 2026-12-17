@@ -173,7 +173,11 @@ bool DfxDumpCatcher::Impl::DumpCatchFd(int pid, int tid, std::string& msg, int f
     bool ret = DumpCatch(pid, tid, msg, maxFrameNums, false);
     if (fd > 0) {
         ssize_t writeRet = OHOS_TEMP_FAILURE_RETRY(write(fd, msg.c_str(), msg.length()));
-        ret = writeRet > 0;
+        if (writeRet < 0 || static_cast<size_t>(writeRet) != msg.length()) {
+            DFXLOGW("DumpCatchFd :: write to fd incomplete, writeRet(%{public}zd), " \
+                "msgLength(%{public}zu), errno(%{public}d).", writeRet, msg.length(), errno);
+            ret = false;
+        }
     }
     return ret;
 }
