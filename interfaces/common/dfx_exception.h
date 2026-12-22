@@ -46,6 +46,7 @@ enum CrashExceptionCode : int32_t {
     CRASH_DUMP_EKILLED,                 /* Tagert process has been killed */
     CRASH_DUMP_LOCAL_REPORT,            /* Local Handler DumpInfo Report*/
     CRASH_DUMP_EREADPID,                /* Failed to read real pid*/
+    CRASH_DUMP_EINVAL,                  /* Invalid or untrusted dump request */
 
     CRASH_UNWIND_ECONTEXT = 301,        /* Unwind context illegal */
     CRASH_UNWIND_EFRAME,                /* Failed to step ark js frame */
@@ -92,6 +93,7 @@ static inline const char* GetCrashDescription(int32_t errCode)
         { CRASH_DUMP_EWRITEFD,       "Failed to request writen fd." },
         { CRASH_DUMP_EKILLED,        "Tagert process has been killed." },
         { CRASH_DUMP_EREADPID,       "Failed to read real pid."},
+        { CRASH_DUMP_EINVAL,         "Invalid or untrusted dump request." },
         { CRASH_UNWIND_ECONTEXT,     "Unwind context illegal." },
         { CRASH_UNWIND_EFRAME,       "Failed to step ark js frame." },
         { CRASH_UNWIND_ESTACK,       "Stack corruption." },
