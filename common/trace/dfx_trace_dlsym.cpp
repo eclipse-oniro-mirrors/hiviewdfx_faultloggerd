@@ -33,19 +33,25 @@ typedef void (*FinishTraceFunc)(uint64_t tag);
 [[maybe_unused]]static StartTraceFunc g_startTrace = nullptr;
 [[maybe_unused]]static FinishTraceFunc g_finishTrace = nullptr;
 std::atomic<bool> g_enableTrace {false};
+std::once_flag g_startTraceOnceFlag;
+
+StartTraceFunc GetStartTraceFunc()
+{
+    std::call_once(g_startTraceOnceFlag, []() {
+        const char* startTraceFuncName = "StartTraceCwrapper";
+        g_startTrace = reinterpret_cast<StartTraceFunc>(dlsym(RTLD_DEFAULT, startTraceFuncName));
+    });
+    return g_startTrace;
+}
 }
 void DfxStartTraceDlsym(const char* name)
 {
     if (!g_enableTrace.load() || name == nullptr) {
         return;
     }
-    static std::once_flag onceFlag;
-    std::call_once(onceFlag, []() {
-        const char* startTraceFuncName = "StartTraceCwrapper";
-        g_startTrace = reinterpret_cast<StartTraceFunc>(dlsym(RTLD_DEFAULT, startTraceFuncName));
-    });
-    if (g_startTrace != nullptr) {
-        g_startTrace(TAG_APP, name);
+    StartTraceFunc startTrace = GetStartTraceFunc();
+    if (startTrace != nullptr) {
+        startTrace(TAG_APP, name);
     }
 }
 void DfxStartTraceDlsymFormat(const char *fmt, ...)
@@ -53,12 +59,8 @@ void DfxStartTraceDlsymFormat(const char *fmt, ...)
     if (!g_enableTrace.load() || fmt == nullptr) {
         return;
     }
-    static std::once_flag onceFlag;
-    std::call_once(onceFlag, []() {
-        const char* startTraceFuncName = "StartTraceCwrapper";
-        g_startTrace = reinterpret_cast<StartTraceFunc>(dlsym(RTLD_DEFAULT, startTraceFuncName));
-    });
-    if (g_startTrace == nullptr) {
+    StartTraceFunc startTrace = GetStartTraceFunc();
+    if (startTrace == nullptr) {
         return;
     }
     va_list args;
@@ -69,7 +71,7 @@ void DfxStartTraceDlsymFormat(const char *fmt, ...)
     if (ret == -1) {
         return;
     }
-    g_startTrace(TAG_APP, traceName);
+    startTrace(TAG_APP, traceName);
 }
 
 void DfxFinishTraceDlsym(void)

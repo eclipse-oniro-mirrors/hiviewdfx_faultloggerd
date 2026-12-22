@@ -54,6 +54,24 @@ uint64_t CalcMmapLen(uint64_t tableSize, uint64_t tableVaddr, uint64_t align)
     return len - (len & (align - 1)) + align;
 }
 
+template <typename PhdrType>
+bool FillLoadInfo(const PhdrType& phdr, ElfLoadInfo& loadInfo)
+{
+    if (phdr.p_memsz > SIZE_MAX || phdr.p_memsz > UINT64_MAX - phdr.p_vaddr) {
+        return false;
+    }
+    loadInfo.offset = phdr.p_offset;
+    loadInfo.tableVaddr = phdr.p_vaddr;
+    loadInfo.tableSize = static_cast<size_t>(phdr.p_memsz);
+    loadInfo.align = phdr.p_align;
+    if (loadInfo.align != 0) {
+        loadInfo.mmapLen = CalcMmapLen(loadInfo.tableSize, loadInfo.tableVaddr, loadInfo.align);
+    } else {
+        loadInfo.mmapLen = loadInfo.tableSize;
+    }
+    return true;
+}
+
 bool ReadNoteName(uint64_t noteAddr, uint64_t noteSize, uint64_t& offset,
                   uint32_t nNamesz, std::string& name)
 {
@@ -167,8 +185,10 @@ bool ElfParser::ParseProgramHeaders(const EhdrType& ehdr)
 {
     uint64_t offset = ehdr.e_phoff;
     bool firstLoadHeader = true;
-    if (ehdr.e_phentsize < sizeof(PhdrType)) {
-        DFXLOGE("Invalid phentsize: %{public}u", ehdr.e_phentsize);
+    const uint64_t mmapSize = MmapSize();
+    if (ehdr.e_phentsize < sizeof(PhdrType) || offset > mmapSize ||
+        static_cast<uint64_t>(ehdr.e_phnum) * ehdr.e_phentsize > mmapSize - offset) {
+        DFXLOGE("Invalid program header table");
         return false;
     }
     for (size_t i = 0; i < ehdr.e_phnum; i++, offset += ehdr.e_phentsize) {
@@ -180,14 +200,8 @@ bool ElfParser::ParseProgramHeaders(const EhdrType& ehdr)
         switch (phdr.p_type) {
             case PT_LOAD: {
                 ElfLoadInfo loadInfo;
-                loadInfo.offset = phdr.p_offset;
-                loadInfo.tableVaddr = phdr.p_vaddr;
-                loadInfo.tableSize = static_cast<size_t>(phdr.p_memsz);
-                loadInfo.align = phdr.p_align;
-                if (loadInfo.align != 0) {
-                    loadInfo.mmapLen = CalcMmapLen(loadInfo.tableSize, loadInfo.tableVaddr, loadInfo.align);
-                } else {
-                    loadInfo.mmapLen = loadInfo.tableSize;
+                if (!FillLoadInfo(phdr, loadInfo)) {
+                    return false;
                 }
                 ptLoads_[phdr.p_offset] = loadInfo;
                 if ((phdr.p_flags & PF_X) == 0) {

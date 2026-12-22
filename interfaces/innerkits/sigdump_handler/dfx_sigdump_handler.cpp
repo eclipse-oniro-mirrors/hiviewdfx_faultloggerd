@@ -57,17 +57,15 @@ public:
     static DfxSigDumpHandler& GetInstance(void);
     bool Init(void);
     void Deinit(void);
-    bool IsThreadRunning(void) const;
-    int GetRunThreadId(void) const;
-    void SetRunThreadId(int tid);
 private:
     DfxSigDumpHandler() = default;
     DfxSigDumpHandler(DfxSigDumpHandler&) = delete;
     DfxSigDumpHandler& operator=(const DfxSigDumpHandler&)=delete;
     static void RunThread(void);
     static void SignalDumpRetranHandler(int signo, siginfo_t* si, void* context);
-    std::atomic<bool> isThreadRunning_{false};
-    int runThreadId_{0};
+    static constexpr int starting = -1;
+    // Zero means stopped. A positive TID identifies the current worker.
+    std::atomic<int> runThreadId_{0};
 };
 
 DfxSigDumpHandler& DfxSigDumpHandler::GetInstance()
@@ -76,25 +74,10 @@ DfxSigDumpHandler& DfxSigDumpHandler::GetInstance()
     return sigDumperHandler;
 }
 
-bool DfxSigDumpHandler::IsThreadRunning() const
-{
-    return isThreadRunning_.load();
-}
-
-int DfxSigDumpHandler::GetRunThreadId() const
-{
-    return runThreadId_;
-}
-
-void DfxSigDumpHandler::SetRunThreadId(int tid)
-{
-    runThreadId_ = tid;
-}
-
 void DfxSigDumpHandler::SignalDumpRetranHandler(int signo, siginfo_t* si, void* context)
 {
-    int tid = DfxSigDumpHandler::GetInstance().GetRunThreadId();
-    if (tid == 0) {
+    int tid = GetInstance().runThreadId_.load();
+    if (tid <= 0) {
         return;
     }
     if (syscall(SYS_tkill, tid, SIGDUMP) != 0) {
@@ -110,8 +93,13 @@ void DfxSigDumpHandler::RunThread()
     if (pthread_sigmask(SIG_BLOCK, &set, nullptr) != 0) {
         DFXLOGE("pthread sigmask failed, err(%{public}d)", errno);
     }
-    DfxSigDumpHandler::GetInstance().SetRunThreadId(gettid());
-    while (DfxSigDumpHandler::GetInstance().IsThreadRunning()) {
+    auto& runThreadId = GetInstance().runThreadId_;
+    const int tid = gettid();
+    int expected = starting;
+    if (!runThreadId.compare_exchange_strong(expected, tid)) {
+        return;
+    }
+    while (runThreadId.load() == tid) {
         siginfo_t si;
         if (OHOS_TEMP_FAILURE_RETRY(sigtimedwait(&set, &si, &SIG_WAIT_TIMEOUT)) == -1) {
             continue;
@@ -147,7 +135,8 @@ void DfxSigDumpHandler::RunThread()
 
 bool DfxSigDumpHandler::Init()
 {
-    if (IsThreadRunning()) {
+    int expected = 0;
+    if (!runThreadId_.compare_exchange_strong(expected, starting)) {
         DFXLOGI("SigDumpHandler Thread has been inited");
         return true;
     }
@@ -160,7 +149,6 @@ bool DfxSigDumpHandler::Init()
     action.sa_sigaction = DfxSigDumpHandler::SignalDumpRetranHandler;
     DFXLOGI("Init Install signal handler");
     sigaction(SIGDUMP, &action, nullptr);
-    isThreadRunning_.store(true);
     std::thread catchThread = std::thread(&DfxSigDumpHandler::RunThread);
     catchThread.detach();
     return true;
@@ -168,7 +156,7 @@ bool DfxSigDumpHandler::Init()
 
 void DfxSigDumpHandler::Deinit()
 {
-    isThreadRunning_.store(false);
+    runThreadId_.store(0);
 }
 } // namespace HiviewDFX
 } // namespace OHOS

@@ -50,6 +50,14 @@ namespace {
 #undef LOG_TAG
 #define LOG_DOMAIN 0xD002D11
 #define LOG_TAG "DfxElf"
+constexpr uintptr_t MAX_LINEAR_FDE_COUNT = 1024 * 1024;
+
+// Only the binary search table stores fixed-size entries in .eh_frame_hdr.
+constexpr bool IsValidFdeCount(size_t hdrSize, uintptr_t tableOffset, uintptr_t fdeCount)
+{
+    return tableOffset <= hdrSize && fdeCount <= (hdrSize - tableOffset) / sizeof(DwarfTableEntry);
+}
+
 #if is_ohos && !is_mingw
 enum HdrSection {
     SECTION_TEXT = 0,
@@ -463,12 +471,14 @@ const std::unordered_map<uint64_t, ElfLoadInfo>& DfxElf::GetPtLoads()
 
 bool DfxElf::FillUnwindTableByExidx(ShdrInfo shdr, uintptr_t loadBase, struct UnwindTableInfo* uti)
 {
-    if (uti == nullptr) {
+    uintptr_t tableData = 0;
+    if (uti == nullptr || shdr.size == 0 || __builtin_add_overflow(loadBase, shdr.addr, &tableData) ||
+        shdr.size > UINTPTR_MAX - tableData) {
         return false;
     }
     uti->gp = 0;
-    uti->tableData = loadBase + shdr.addr;
-    uti->tableLen = shdr.size;
+    uti->tableData = tableData;
+    uti->tableLen = static_cast<uintptr_t>(shdr.size);
     INSTR_STATISTIC(InstructionEntriesArmExidx, shdr.size, 0);
     uti->format = UNW_INFO_FORMAT_ARM_EXIDX;
     DFXLOGU("[%{public}d]: tableData: %{public}" PRIx64 ", tableLen: %{public}d", __LINE__,
@@ -477,9 +487,9 @@ bool DfxElf::FillUnwindTableByExidx(ShdrInfo shdr, uintptr_t loadBase, struct Un
 }
 
 #if is_ohos && !is_mingw
-bool DfxElf::FillUnwindTableByEhhdrLocal(struct DwarfEhFrameHdr* hdr, struct UnwindTableInfo* uti)
+bool DfxElf::FillUnwindTableByEhhdrLocal(DwarfEhFrameHdr* hdr, size_t hdrSize, UnwindTableInfo* uti)
 {
-    if (hdr == nullptr) {
+    if (hdr == nullptr || hdrSize < offsetof(DwarfEhFrameHdr, ehFrame)) {
         return false;
     }
     if (hdr->version != DW_EH_VERSION) {
@@ -512,8 +522,11 @@ bool DfxElf::FillUnwindTableByEhhdrLocal(struct DwarfEhFrameHdr* hdr, struct Unw
         uti->tableLen = fdeCount;
         uti->tableData = ehFrameStart;
     } else {
+        if (!IsValidFdeCount(hdrSize, ptr - reinterpret_cast<uintptr_t>(hdr), fdeCount)) {
+            return false;
+        }
         uti->isLinear = false;
-        uti->tableLen = (fdeCount * sizeof(DwarfTableEntry)) / sizeof(uintptr_t);
+        uti->tableLen = fdeCount;
         uti->tableData = ptr;
         uti->segbase = (uintptr_t)hdr;
     }
@@ -524,7 +537,7 @@ bool DfxElf::FillUnwindTableByEhhdrLocal(struct DwarfEhFrameHdr* hdr, struct Unw
 }
 #endif
 
-bool DfxElf::FillUnwindTableByEhhdr(struct DwarfEhFrameHdr* hdr, uintptr_t shdrBase, struct UnwindTableInfo* uti)
+bool DfxElf::FillUnwindTableByEhhdr(DwarfEhFrameHdr* hdr, size_t hdrSize, uintptr_t shdrBase, UnwindTableInfo* uti)
 {
     if ((hdr == nullptr) || (uti == nullptr) || (mmap_ == nullptr)) {
         return false;
@@ -544,13 +557,6 @@ bool DfxElf::FillUnwindTableByEhhdr(struct DwarfEhFrameHdr* hdr, uintptr_t shdrB
     auto ptrOffset = ptr - mmap_->GetVirtualBase();
     MAYBE_UNUSED uintptr_t ehFrameStart = mmap_->ReadEncodedValue(ptrOffset, hdr->ehFramePtrEnc);
     uintptr_t fdeCount = mmap_->ReadEncodedValue(ptrOffset, hdr->fdeCountEnc);
-    // Sanity check: reject absurdly large fdeCount that would cause out-of-bounds
-    // table traversal. DW_EH_PE_omit means linear search (unlimited), which is valid.
-    constexpr uintptr_t maxFdeCount = 1024 * 1024; // 1M entries upper bound
-    if (hdr->fdeCountEnc != DW_EH_PE_omit && fdeCount > maxFdeCount) {
-        DFXLOGE("[%{public}d]: fdeCount too large: %{public}" PRIu64, __LINE__, (uint64_t)fdeCount);
-        return false;
-    }
     DFXLOGU("[%{public}d]: ehFrameStart: %{public}" PRIx64 ", fdeCount: %{public}d", __LINE__,
         (uint64_t)ehFrameStart, (int)fdeCount);
     ptr = mmap_->GetVirtualBase() + ptrOffset;
@@ -559,21 +565,25 @@ bool DfxElf::FillUnwindTableByEhhdr(struct DwarfEhFrameHdr* hdr, uintptr_t shdrB
         DFXLOGU("[%{public}d]: tableEnc: %{public}x", __LINE__, hdr->tableEnc);
         if (hdr->fdeCountEnc == DW_EH_PE_omit) {
             fdeCount = ~0UL;
+        } else if (fdeCount > MAX_LINEAR_FDE_COUNT) {
+            DFXLOGE("[%{public}d]: fdeCount too large: %{public}" PRIu64, __LINE__, (uint64_t)fdeCount);
+            return false;
         }
         if (hdr->ehFramePtrEnc == DW_EH_PE_omit) {
             DFXLOGE("[%{public}d]: ehFramePtrEnc(%{public}x) error", __LINE__, hdr->ehFramePtrEnc);
             return false;
         }
         uti->isLinear = true;
-        uti->tableLen = fdeCount;
         uti->tableData = shdrBase + ehFrameStart;
-        uti->segbase = shdrBase;
     } else {
+        if (!IsValidFdeCount(hdrSize, ptr - reinterpret_cast<uintptr_t>(hdr), fdeCount)) {
+            return false;
+        }
         uti->isLinear = false;
-        uti->tableLen = (fdeCount * sizeof(DwarfTableEntry)) / sizeof(uintptr_t);
         uti->tableData = shdrBase + ptr - (uintptr_t)hdr;
-        uti->segbase = shdrBase;
     }
+    uti->tableLen = fdeCount;
+    uti->segbase = shdrBase;
     uti->format = UNW_INFO_FORMAT_REMOTE_TABLE;
     DFXLOGU("[%{public}d]: tableData: %{public}" PRIx64 ", tableLen: %{public}d", __LINE__,
         (uint64_t)uti->tableData, (int)uti->tableLen);
@@ -675,7 +685,7 @@ bool DfxElf::FillUnwindTableByEhFrame(ShdrInfo& shdr, uintptr_t loadBase,
         return false;
     }
     uintptr_t shdrBase = static_cast<uintptr_t>(loadBase + shdr.addr);
-    return FillUnwindTableByEhhdr(hdr, shdrBase, &uti);
+    return FillUnwindTableByEhhdr(hdr, static_cast<size_t>(shdr.size), shdrBase, &uti);
 }
 
 int DfxElf::FindUnwindTableInfo(uintptr_t pc, std::shared_ptr<DfxMap> map, struct UnwindTableInfo& uti)
@@ -792,11 +802,14 @@ void DfxElf::ParsePhdr(struct dl_phdr_info* info, const ElfW(Phdr)* (&pHdrSectio
 
 bool DfxElf::ProcessDynamic(const ElfW(Phdr)* pDynamic, ElfW(Addr) loadBase, UnwindTableInfo* uti)
 {
-    ElfW(Dyn)* dyn = reinterpret_cast<ElfW(Dyn) *>(pDynamic->p_vaddr + loadBase);
-    if (dyn == nullptr) {
+    uintptr_t dynAddr = 0;
+    if (__builtin_add_overflow(loadBase, pDynamic->p_vaddr, &dynAddr) ||
+        dynAddr == 0 || dynAddr % alignof(ElfW(Dyn)) != 0) {
         return false;
     }
-    for (; dyn->d_tag != DT_NULL; ++dyn) {
+    const auto* dyn = reinterpret_cast<const ElfW(Dyn)*>(dynAddr);
+    const size_t maxCount = pDynamic->p_memsz / sizeof(ElfW(Dyn));
+    for (size_t i = 0; i < maxCount && dyn->d_tag != DT_NULL; ++i, ++dyn) {
         if (dyn->d_tag == DT_PLTGOT) {
             uti->gp = dyn->d_un.d_ptr;
             break;
@@ -869,9 +882,9 @@ int DfxElf::DlPhdrCb(struct dl_phdr_info* info, size_t size, void* data)
     }
 
     struct DwarfEhFrameHdr synthHdr;
-    struct DwarfEhFrameHdr* hdr = InitHdr(synthHdr, info, pHdrSections[SECTION_EHFRAMEHDR]);
-
-    return FillUnwindTableByEhhdrLocal(hdr, uti);
+    const auto* ehHdr = pHdrSections[SECTION_EHFRAMEHDR];
+    auto* hdr = InitHdr(synthHdr, info, ehHdr);
+    return FillUnwindTableByEhhdrLocal(hdr, ehHdr ? ehHdr->p_memsz : sizeof(synthHdr), uti);
 }
 #endif
 

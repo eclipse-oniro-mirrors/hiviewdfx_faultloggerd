@@ -89,5 +89,22 @@ HWTEST_F(DfxSigDumpHandlerTest, DfxSigDumpHandlerTest001, TestSize.Level0)
     GTEST_LOG_(INFO) << "DfxSigDumpHandlerTest001: end.";
 }
 
+/**
+ * @tc.name: SigDumpConcurrentInit
+ * @tc.desc: Concurrent calls to InitSigDumpHandler succeed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxSigDumpHandlerTest, SigDumpConcurrentInit, TestSize.Level0)
+{
+    std::thread callers[TEST_THREAD_NUM];
+    for (auto& caller : callers) {
+        caller = std::thread([] { EXPECT_TRUE(InitSigDumpHandler()); });
+    }
+    for (auto& caller : callers) {
+        caller.join();
+    }
+    DeinitSigDumpHandler();
+}
+
 } // namespace HiviewDFX
 } // namepsace OHOS

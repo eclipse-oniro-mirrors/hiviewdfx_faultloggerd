@@ -22,6 +22,7 @@
 #include <thread>
 #include <sstream>
 #include <securec.h>
+#include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -163,7 +164,7 @@ static int WaitProcessExitTimeout(pid_t pid, int timeoutMs)
 {
     int status = 1; // abnomal exit code
     while (timeoutMs > 0) {
-        int res = waitpid(pid, &status, WNOHANG);
+        int res = OHOS_TEMP_FAILURE_RETRY(waitpid(pid, &status, WNOHANG));
         if (res > 0) {
             break;
         } else if (res < 0) {
@@ -293,9 +294,10 @@ static std::pair<bool, std::string> ExecuteTaskByFork(ChildFuncType func)
         ssize_t nwrite = OHOS_TEMP_FAILURE_RETRY(write(writeFd.GetFd(), result.c_str(), result.size()));
         if (nwrite != static_cast<ssize_t>(result.size())) {
             DFXLOGE("write offline data fail, err:%{public}d", errno);
+            _exit(EXIT_FAILURE);
         }
         writeFd.Reset();
-        _exit(0);
+        _exit(EXIT_SUCCESS);
     }
     writeFd.Reset();
     std::string formattedStack = "";
@@ -781,7 +783,7 @@ static void FillJsFrameJson(const DfxFrame& frame, Json::Value& frameJson)
 
 static void FillNativeFrameJson(const DfxFrame& frame, Json::Value& frameJson)
 {
-    frameJson["pc"] = StringPrintf("%016lx", frame.relPc);
+    frameJson["pc"] = StringPrintf("%016" PRIx64, frame.relPc);
     if (!frame.funcName.empty() && frame.funcName.length() <= MAX_FUNC_NAME_LEN) {
         frameJson["symbol"] = frame.funcName;
     } else {
