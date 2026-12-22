@@ -355,6 +355,9 @@ bool StackPrinter::Impl::PutPcsInTable(const std::vector<uintptr_t>& pcs, int ti
 
 std::string StackPrinter::Impl::GetFullStack(const std::vector<TimeStampedPcs>& timeStampedPcsVec)
 {
+    if (unwinder_ == nullptr) {
+        return std::string("");
+    }
     std::stringstream stack;
     for (const auto& timeStampedPcs : timeStampedPcsVec) {
         std::string snapshotTimeStr = TimeFormat(timeStampedPcs.snapshotTime);

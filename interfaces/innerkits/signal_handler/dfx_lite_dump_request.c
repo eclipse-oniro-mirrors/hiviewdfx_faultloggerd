@@ -105,7 +105,7 @@ pid_t GetProcId(const char *statusPath, const char *item)
 
     char buf[LINE_BUF_SIZE] = {0};
     int i = 0;
-    char b;
+    char b = '\0';
     ssize_t nRead = 0;
     while (nRead >= 0) {
         nRead = OHOS_TEMP_FAILURE_RETRY(syscall(SYS_read, fd, &b, sizeof(char)));

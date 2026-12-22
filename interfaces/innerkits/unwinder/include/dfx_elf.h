@@ -98,9 +98,9 @@ protected:
     static struct DwarfEhFrameHdr* InitHdr(struct DwarfEhFrameHdr& synthHdr,
         struct dl_phdr_info* info, const ElfW(Phdr)* pEhHdr);
     static bool FindSection(struct dl_phdr_info* info, const std::string secName, ShdrInfo& shdr);
-    static bool FillUnwindTableByEhhdrLocal(struct DwarfEhFrameHdr* hdr, struct UnwindTableInfo* uti);
+    static bool FillUnwindTableByEhhdrLocal(DwarfEhFrameHdr* hdr, size_t hdrSize, UnwindTableInfo* uti);
 #endif
-    bool FillUnwindTableByEhhdr(struct DwarfEhFrameHdr* hdr, uintptr_t shdrBase, struct UnwindTableInfo* uti);
+    bool FillUnwindTableByEhhdr(DwarfEhFrameHdr* hdr, size_t hdrSize, uintptr_t shdrBase, UnwindTableInfo* uti);
     static bool IsValidSectionOffset(const ShdrInfo& shdr, uint64_t mmapSize, uint64_t minSize);
     bool FillUnwindTableByEhFrame(ShdrInfo& shdr, uintptr_t loadBase, const std::string& mapName,
         struct UnwindTableInfo& uti);

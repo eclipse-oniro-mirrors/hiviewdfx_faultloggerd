@@ -195,6 +195,7 @@ HWTEST_F(FaultloggerdClientTest, RequestSdkDumpTest002, TestSize.Level2)
     int pipeFds[] = { -1, -1 };
     ASSERT_EQ(RequestSdkDump(0, 0, pipeFds), -1);
     ASSERT_EQ(RequestSdkDump(1, -1, pipeFds), -1);
+    ASSERT_EQ(RequestSdkDump(getpid(), gettid(), pipeFds, false, -1), ResponseCode::DEFAULT_ERROR_CODE);
     ASSERT_EQ(RequestSdkDump(getpid(), gettid(), pipeFds), ResponseCode::SDK_PROCESS_CRASHED);
     GTEST_LOG_(INFO) << "RequestSdkDumpTest002: end.";
 }

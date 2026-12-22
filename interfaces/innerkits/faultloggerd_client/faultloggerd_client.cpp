@@ -114,7 +114,7 @@ int32_t RequestSdkDump(int32_t pid, int32_t tid, int (&pipeReadFd)[2], bool isJs
 #ifndef is_ohos_lite
     DFXLOGI("%{public}s.%{public}s :: pid: %{public}d, tid: %{public}d, isJson: %{public}d.",
         FAULTLOGGERD_CLIENT_TAG, __func__, pid, tid, isJson);
-    if (pid <= 0 || tid < 0) {
+    if (pid <= 0 || tid < 0 || timeout < 0) {
         return ResponseCode::DEFAULT_ERROR_CODE;
     }
     struct SdkDumpRequestData request{};

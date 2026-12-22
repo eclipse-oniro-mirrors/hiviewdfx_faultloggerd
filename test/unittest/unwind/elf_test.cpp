@@ -417,8 +417,13 @@ HWTEST_F(DfxElfTest, DfxElfTest009, TestSize.Level2)
     ShdrInfo shdr;
     bool cur = elf->FillUnwindTableByExidx(shdr, 0, nullptr);
     ASSERT_FALSE(cur);
-    cur = elf->FillUnwindTableByExidx(shdr, 0, &uti);
-    ASSERT_TRUE(cur);
+    ASSERT_FALSE(elf->FillUnwindTableByExidx(shdr, 0, &uti));
+    shdr.size = sizeof(uint64_t);
+    ASSERT_TRUE(elf->FillUnwindTableByExidx(shdr, 0, &uti));
+    EXPECT_EQ(uti.tableLen, shdr.size);
+    EXPECT_FALSE(elf->FillUnwindTableByExidx(shdr, UINTPTR_MAX, &uti));
+    shdr.addr = 1;
+    EXPECT_FALSE(elf->FillUnwindTableByExidx(shdr, UINTPTR_MAX, &uti));
 }
 
 /**
