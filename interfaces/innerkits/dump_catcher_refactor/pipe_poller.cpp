@@ -80,10 +80,8 @@ bool PipePoller::HandlePollEvents(int pid, const struct pollfd (&readFds)[POLL_F
         if (!hasPollIn) {
             bool hasErr = (static_cast<uint32_t>(readFd.revents) & POLLERR) != 0;
             bool hasHupEvt = (static_cast<uint32_t>(readFd.revents) & POLLHUP) != 0;
-            if (bPipeConnect && (hasErr || hasHupEvt)) {
+            if (hasHupEvt || (bPipeConnect && hasErr)) {
                 eventRet = false;
-                pipeData.MutableResMsg().append("Result: poll events error.\n");
-                break;
             }
             continue;
         }
@@ -95,6 +93,9 @@ bool PipePoller::HandlePollEvents(int pid, const struct pollfd (&readFds)[POLL_F
         if ((static_cast<uint32_t>(readFd.revents) & POLLHUP) != 0) {
             hasHup = true;
         }
+    }
+    if (!eventRet) {
+        pipeData.MutableResMsg().append("Result: poll events error.\n");
     }
     if (!eventRet || !bufRet || resRet || hasHup) {
         DFXLOGI("eventRet:%{public}d bufRet:%{public}d resRet:%{public}d hasHup:%{public}d",
@@ -121,15 +122,16 @@ int PipePoller::DoPollLoop(int pid, int timeout, DumpCatcherPipeData& pipeData)
     bool isContinue = true;
     do {
         int pRet = poll(readFds, POLL_FD_NUM, remainTime);
-        if (pRet <= 0 && !hasCollectStack) {
-            state_.notifyCollect = state_.stackKit.NotifyStartCollect(pid);
-            hasCollectStack = true;
-        }
         if (pRet < 0) {
             isContinue = HandlePollError(endTime, remainTime, pollRet, pipeData.MutableResMsg());
-            continue;
         } else if (pRet == 0) {
             isContinue = HandlePollTimeout(endTime, remainTime, pollRet, pipeData.MutableResMsg());
+        }
+        if (pRet <= 0) {
+            if (!hasCollectStack) {
+                state_.notifyCollect = state_.stackKit.NotifyStartCollect(pid);
+                hasCollectStack = true;
+            }
             continue;
         }
         if (!HandlePollEvents(pid, readFds, bPipeConnect, pollRet, pipeData)) {

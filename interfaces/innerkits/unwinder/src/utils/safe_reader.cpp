@@ -44,34 +44,45 @@ SafeReader::~SafeReader()
     }
 }
 
-NO_SANITIZE bool SafeReader::IsReadableAddr(uintptr_t addr)
+NO_SANITIZE size_t SafeReader::ReadableDataByPipe(uintptr_t srcAddr, size_t size, uintptr_t destAddr)
 {
     if (pfd_[PIPE_WRITE] < 0) {
-        return false;
+        return 0;
     }
 
-    if (OHOS_TEMP_FAILURE_RETRY(syscall(SYS_write, pfd_[PIPE_WRITE], addr, sizeof(char))) == -1) {
-        return false;
+    ssize_t written = OHOS_TEMP_FAILURE_RETRY(syscall(SYS_write, pfd_[PIPE_WRITE],
+        reinterpret_cast<void *>(srcAddr), size));
+    if (written <= 0) {
+        return 0;
     }
 
-    return true;
+    ssize_t bytesRead = OHOS_TEMP_FAILURE_RETRY(syscall(SYS_read, pfd_[PIPE_READ],
+        reinterpret_cast<void *>(destAddr), static_cast<size_t>(written)));
+    if (bytesRead < 0) {
+        return 0;
+    }
+    return static_cast<size_t>(bytesRead);
 }
 
 NO_SANITIZE size_t SafeReader::CopyReadableBufSafe(uintptr_t destPtr, size_t destLen, uintptr_t srcPtr, size_t srcLen)
 {
     size_t copeSize = std::min(destLen, srcLen);
+    uintptr_t srcEndPtr = srcPtr;
+    if (__builtin_add_overflow(srcPtr, copeSize, &srcEndPtr)) {
+        return 0;
+    }
     uintptr_t currentPtr = srcPtr;
-    uintptr_t srcEndPtr = srcPtr + copeSize;
     size_t destIndex = 0;
     while (currentPtr < srcEndPtr) {
         uintptr_t pageEndPtr = GetCurrentPageEndAddr(currentPtr);
         pageEndPtr = std::min(pageEndPtr, srcEndPtr);
-        if (!IsReadableAddr(currentPtr) || !IsReadableAddr(pageEndPtr - 1)) {
+        size_t copySize = pageEndPtr - currentPtr;
+        size_t copied = ReadableDataByPipe(currentPtr, copySize, destPtr + destIndex);
+        destIndex += copied;
+        if (copied != copySize) {
             break;
         }
-        while (currentPtr < pageEndPtr) {
-            reinterpret_cast<uint8_t*>(destPtr)[destIndex++] = *reinterpret_cast<uint8_t*>(currentPtr++);
-        }
+        currentPtr += copySize;
     }
     return destIndex;
 }

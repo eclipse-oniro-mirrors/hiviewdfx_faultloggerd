@@ -168,10 +168,13 @@ HWTEST(SafeReaderTest, SafeReaderTest003, TestSize.Level2)
     }
 
     /**
-     * @tc.steps: step2. compare data.
-     * @tc.expected: data consistency
+     * @tc.steps: step2. test CopyReadableBufSafe with dead pipe fds.
+     * @tc.expected: copy nothing
      */
-    ASSERT_FALSE(reader.IsReadableAddr(0));
+    std::vector<uint8_t> srcBuf(16, 1); // 16 : test buffer size
+    std::vector<uint8_t> destBuf(16, 0);
+    ASSERT_EQ(reader.CopyReadableBufSafe(reinterpret_cast<uintptr_t>(destBuf.data()), destBuf.size(),
+        reinterpret_cast<uintptr_t>(srcBuf.data()), srcBuf.size()), 0);
 }
 
 /**

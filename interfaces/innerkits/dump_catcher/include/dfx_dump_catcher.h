@@ -56,7 +56,9 @@ public:
      * @param fd  file descriptor
      * @param maxFrameNums the maximum number of frames to dump,
      *  if pid is not equal to caller pid then it does not support setting
-     * @return if succeed return true, otherwise return false
+     * @return true only if the stack was dumped successfully and the
+     *  complete result was written to fd; false if the dump failed or
+     *  the write was incomplete
     */
     bool DumpCatchFd(int pid, int tid, std::string& msg, int fd, size_t maxFrameNums = DEFAULT_MAX_FRAME_NUM);
 

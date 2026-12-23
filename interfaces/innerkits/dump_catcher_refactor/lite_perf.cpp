@@ -50,6 +50,43 @@ namespace {
 #define LOG_DOMAIN 0xD002D11
 #undef LOG_TAG
 #define LOG_TAG "DfxLitePerf"
+
+// Depth-counted guard for the process-wide mini debug info switch:
+// overrides it for one symbolization session and restores the saved
+// default when the last session leaves, so interleaved sessions from
+// different Impl instances cannot restore a stale value.
+class MiniDebugInfoSessionGuard {
+public:
+    explicit MiniDebugInfoSessionGuard(bool sessionEnable)
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        if (sessionDepth_ == 0) {
+            savedDefault_ = UnwinderConfig::GetEnableMiniDebugInfo();
+        }
+        ++sessionDepth_;
+        UnwinderConfig::SetEnableMiniDebugInfo(sessionEnable);
+    }
+
+    ~MiniDebugInfoSessionGuard()
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        --sessionDepth_;
+        if (sessionDepth_ == 0) {
+            UnwinderConfig::SetEnableMiniDebugInfo(savedDefault_);
+        }
+    }
+
+    MiniDebugInfoSessionGuard(const MiniDebugInfoSessionGuard&) = delete;
+    MiniDebugInfoSessionGuard& operator=(const MiniDebugInfoSessionGuard&) = delete;
+
+private:
+    static std::mutex sessionMutex_;
+    static int sessionDepth_;
+    static bool savedDefault_;
+};
+std::mutex MiniDebugInfoSessionGuard::sessionMutex_;
+int MiniDebugInfoSessionGuard::sessionDepth_ = 0;
+bool MiniDebugInfoSessionGuard::savedDefault_ = false;
 }
 
 extern "C" void DFX_RestoreDumpableState(void) __attribute__((weak));
@@ -81,7 +118,6 @@ private:
     std::mutex mutex_;
     std::atomic<bool> isRunning_{false};
 
-    bool defaultEnableDebugInfo_ {false};
     bool enableDebugInfoSymbolic_ {false};
 };
 
@@ -166,6 +202,10 @@ PerfErrorCode LitePerf::CollectProcessStackSampling(const LitePerfConfig& config
 
 PerfErrorCode LitePerf::Impl::StartProcessStackSampling(const LitePerfConfig& config, bool checkLimit)
 {
+    if (config.durationMs < MIN_STOP_SECONDS || config.durationMs > MAX_STOP_SECONDS) {
+        DFXLOGW("StartProcessStackSampling :: invalid durationMs(%{public}d).", config.durationMs);
+        return PerfErrorCode::INVALID_PARAM;
+    }
     DFXLOGI("StartProcessStackSampling.");
     bool expected = false;
     if (!isRunning_.compare_exchange_strong(expected, true)) {
@@ -182,6 +222,12 @@ PerfErrorCode LitePerf::Impl::StartProcessStackSampling(const LitePerfConfig& co
         case ResponseCode::REQUEST_SUCCESS: {
             SmartFd bufFd(pipeReadFd[PIPE_BUF_INDEX]);
             SmartFd resFd(pipeReadFd[PIPE_RES_INDEX]);
+            if (pipeReadFd[PIPE_BUF_INDEX] < 0 || pipeReadFd[PIPE_RES_INDEX] < 0) {
+                DFXLOGW("StartProcessStackSampling :: invalid pipe fd(%{public}d, %{public}d).",
+                    pipeReadFd[PIPE_BUF_INDEX], pipeReadFd[PIPE_RES_INDEX]);
+                FinishDump();
+                return PerfErrorCode::UN_SUPPORTED;
+            }
             PerfErrorCode res = PerfErrorCode::SUCCESS;
             if (ExecDump(config.tids, config.freq, config.durationMs) < 0 ||
                 DumpPoll(pipeReadFd, timeout) < 0) {
@@ -271,16 +317,18 @@ bool LitePerf::Impl::HandlePollEvents(const struct pollfd (&readFds)[2], const i
     bool bufRet = true;
     bool resRet = false;
     bool eventRet = true;
+    bool hasHup = false;
     for (auto& readFd : readFds) {
-        if (!bPipeConnect && (static_cast<uint32_t>(readFd.revents) & POLLIN)) {
+        bool hasPollIn = (static_cast<uint32_t>(readFd.revents) & POLLIN) != 0;
+        if (!bPipeConnect && hasPollIn) {
             bPipeConnect = true;
         }
-        if (bPipeConnect && ((static_cast<uint32_t>(readFd.revents) & POLLERR))) {
-            AppendResult("Result: poll events error.\n");
-            eventRet = false;
-            break;
-        }
-        if ((static_cast<uint32_t>(readFd.revents) & POLLIN) != POLLIN) {
+        if (!hasPollIn) {
+            bool hasErr = (static_cast<uint32_t>(readFd.revents) & POLLERR) != 0;
+            bool hasHupEvt = (static_cast<uint32_t>(readFd.revents) & POLLHUP) != 0;
+            if (hasHupEvt || (bPipeConnect && hasErr)) {
+                eventRet = false;
+            }
             continue;
         }
         if (readFd.fd == pipeFds[PIPE_BUF_INDEX]) {
@@ -288,9 +336,14 @@ bool LitePerf::Impl::HandlePollEvents(const struct pollfd (&readFds)[2], const i
         } else if (readFd.fd == pipeFds[PIPE_RES_INDEX]) {
             resRet = DoReadRes(pipeFds[PIPE_RES_INDEX], pollRet);
         }
+        hasHup |= ((static_cast<uint32_t>(readFd.revents) & POLLHUP) != 0);
     }
-    if (!eventRet || !bufRet || resRet) {
-        DFXLOGI("eventRet:%{public}d bufRet:%{public}d resRet:%{public}d", eventRet, bufRet, resRet);
+    if (!eventRet) {
+        AppendResult("Result: poll events error.\n");
+    }
+    if (!eventRet || !bufRet || resRet || hasHup) {
+        DFXLOGI("eventRet:%{public}d bufRet:%{public}d resRet:%{public}d hasHup:%{public}d",
+            eventRet, bufRet, resRet, hasHup);
         return false;
     }
     return true;
@@ -451,8 +504,6 @@ bool LitePerf::Impl::ParseSampleStacks(const std::string& datas)
     }
     auto unwinder = std::make_shared<Unwinder>(false);
     auto maps = DfxMaps::Create();
-    defaultEnableDebugInfo_ = UnwinderConfig::GetEnableMiniDebugInfo();
-    UnwinderConfig::SetEnableMiniDebugInfo(enableDebugInfoSymbolic_);
     std::istringstream iss(datas);
     auto frameMap = StackPrinter::DeserializeSampledFrameMap(iss);
     for (const auto& pair : frameMap) {
@@ -471,6 +522,7 @@ bool LitePerf::Impl::ParseSampleStacks(const std::string& datas)
 int LitePerf::Impl::CollectSampleStackByTid(int tid, std::string& stack, int& count)
 {
     DFXLOGI("CollectSampleStackByTid, tid:%{public}d.", tid);
+    MiniDebugInfoSessionGuard miniDebugInfoGuard(enableDebugInfoSymbolic_);
     if (!ParseSampleStacks(bufMsg_)) {
         return -1;
     }
@@ -490,7 +542,6 @@ int LitePerf::Impl::FinishProcessStackSampling()
 {
     DFXLOGI("FinishProcessStackSampling.");
     std::unique_lock<std::mutex> lck(mutex_);
-    UnwinderConfig::SetEnableMiniDebugInfo(defaultEnableDebugInfo_);
     stackMaps_.clear();
     bufMsg_.clear();
     resMsg_.clear();

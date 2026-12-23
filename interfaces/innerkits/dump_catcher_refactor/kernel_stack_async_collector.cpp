@@ -74,7 +74,7 @@ public:
         AsyncCountGuard guard;
         int expected = KernelStackAsyncCollector::asyncCount_.load();
         do {
-            if (expected > KernelStackAsyncCollector::maxAsyncTaskNum_) {
+            if (expected >= KernelStackAsyncCollector::maxAsyncTaskNum_) {
                 DFXLOGE("overlimit pid:%{public}d count:%{public}d", pid,
                     static_cast<int>(KernelStackAsyncCollector::asyncCount_.load()));
                 return guard;
@@ -230,7 +230,6 @@ KernelStackAsyncCollector::KernelResult KernelStackAsyncCollector::GetCollectedS
 
 void KernelStackAsyncCollector::CollectKernelStackTask(int pid, std::promise<KernelResult> result)
 {
-    AsyncCountGuard guard = AsyncCountGuard::AsThreadOwner();
     ElapsedTime timer;
     if (!CheckProcessValid(pid)) {
         DFXLOGW("No process(%{public}d) status file exist!", pid);

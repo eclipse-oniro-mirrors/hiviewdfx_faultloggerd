@@ -436,7 +436,11 @@ DfxThreadAsyncContext* DfxAsyncContextManager::GetOrCreateThreadContext()
         DFXLOGW("GetOrCreateThreadContext acquire thread context failed");
         return nullptr;
     }
-    pthread_setspecific(threadAsyncCtxKey_, threadCtx);
+    if (pthread_setspecific(threadAsyncCtxKey_, threadCtx) != 0) {
+        DFXLOGW("GetOrCreateThreadContext set thread context failed");
+        DfxAsyncContextPool::Instance()->ReleaseThreadContext(threadCtx);
+        return nullptr;
+    }
     return threadCtx;
 }
 

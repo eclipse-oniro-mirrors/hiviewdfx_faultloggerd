@@ -62,7 +62,7 @@ bool TimeoutAnalyzer::IsBitOn(const std::string& content, const std::string& fie
         return false;
     }
     std::string num = content.substr(pos, SIGBLK_HEX_LEN);
-    uint64_t hexValue = strtoul(num.c_str(), nullptr, 16);
+    uint64_t hexValue = strtoull(num.c_str(), nullptr, 16);
     uint64_t mask = 1ULL << (signal - 1);
     return (hexValue & mask) != 0;
 }

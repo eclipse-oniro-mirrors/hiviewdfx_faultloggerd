@@ -30,7 +30,7 @@ public:
     NO_SANITIZE size_t CopyReadableBufSafe(uintptr_t destPtr, size_t destLen, uintptr_t srcPtr, size_t srcLen);
 
 private:
-    NO_SANITIZE bool IsReadableAddr(uintptr_t addr);
+    NO_SANITIZE size_t ReadableDataByPipe(uintptr_t srcAddr, size_t size, uintptr_t destAddr);
     static uintptr_t GetCurrentPageEndAddr(uintptr_t addr);
 
     int pfd_[PIPE_NUM_SZ] = {-1, -1};
