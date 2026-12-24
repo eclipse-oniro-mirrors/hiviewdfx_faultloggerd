@@ -58,6 +58,7 @@ private:
     DISALLOW_COPY_AND_MOVE(ProcessDumper);
     DumpErrorCode DumpProcess();
     DumpErrorCode ReadRequestAndCheck();
+    bool CheckRequestCredential() const;
     DumpErrorCode InitDfxProcess();
     bool InitUnwinder(DumpErrorCode &dumpRes);
     void UnwindWriteJit();

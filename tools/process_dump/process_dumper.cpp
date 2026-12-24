@@ -114,7 +114,7 @@ void ProcessDumper::Dump()
     startTime_ = GetTimeMillisec();
     startAbsTime_ = GetAbsTimeMilliSeconds();
     DumpErrorCode resDump = DumpProcess();
-    if (resDump == DumpErrorCode::DUMP_COREDUMP) {
+    if (resDump == DumpErrorCode::DUMP_COREDUMP || resDump == DumpErrorCode::DUMP_EINVAL) {
         return;
     }
     FormatJsonInfoIfNeed(resDump);
@@ -370,21 +370,61 @@ void ProcessDumper::WriteDumpResIfNeed(const DumpErrorCode& resDump)
     }
 }
 
+bool ProcessDumper::CheckRequestCredential() const
+{
+    if (request_.pid <= 0 || request_.nsPid <= 0 || request_.tid <= 0 || request_.nsPid != request_.pid) {
+        DFXLOGE("Invalid dump request pid(%{public}d), nsPid(%{public}d), tid(%{public}d).",
+            request_.pid, request_.nsPid, request_.tid);
+        return false;
+    }
+    uid_t currentUid = getuid();
+    if (request_.uid != static_cast<uint32_t>(currentUid)) {
+        DFXLOGE("Dump request uid(%{public}u) mismatch processdump uid(%{public}u).",
+            request_.uid, static_cast<uint32_t>(currentUid));
+        return false;
+    }
+    long targetUid = -1;
+    uint64_t sigBlk = 0;
+    if (!GetUidAndSigBlk(request_.pid, targetUid, sigBlk)) {
+        DFXLOGE("Failed to get uid of dump target pid(%{public}d).", request_.pid);
+        return false;
+    }
+    if (targetUid < 0 || targetUid != static_cast<long>(currentUid)) {
+        DFXLOGE("Dump target uid(%{public}ld) mismatch processdump uid(%{public}u), pid(%{public}d).",
+            targetUid, static_cast<uint32_t>(currentUid), request_.pid);
+        return false;
+    }
+    std::string taskPath = StringPrintf("/proc/%d/task/%d", request_.pid, request_.tid);
+    struct stat taskStat = {};
+    if (stat(taskPath.c_str(), &taskStat) != 0 || !S_ISDIR(taskStat.st_mode)) {
+        DFXLOGE("Dump target tid(%{public}d) does not belong to pid(%{public}d).",
+            request_.tid, request_.pid);
+        return false;
+    }
+    return true;
+}
+
 DumpErrorCode ProcessDumper::ReadRequestAndCheck()
 {
     DFX_TRACE_SCOPED("ReadRequestAndCheck");
     ElapsedTime counter("ReadRequestAndCheck", 20); // 20 : limit cost time 20 ms
     ssize_t readCount = OHOS_TEMP_FAILURE_RETRY(read(STDIN_FILENO, &request_, sizeof(ProcessDumpRequest)));
-    request_.threadName[NAME_BUF_LEN - 1] = '\0';
-    request_.processName[NAME_BUF_LEN - 1] = '\0';
-    request_.appRunningUniqueId[MAX_APP_RUNNING_UNIQUE_ID_LEN - 1] = '\0';
-    auto processName = std::string(request_.processName);
-    SetCrashProcInfo(request_.type, processName, request_.pid, request_.uid);
     if (readCount != static_cast<long>(sizeof(ProcessDumpRequest))) {
         DFXLOGE("Failed to read DumpRequest(%{public}d), readCount(%{public}zd).", errno, readCount);
         ReportCrashException(CrashExceptionCode::CRASH_DUMP_EREADREQ);
         return DumpErrorCode::DUMP_EREADREQUEST;
     }
+    request_.threadName[NAME_BUF_LEN - 1] = '\0';
+    request_.processName[NAME_BUF_LEN - 1] = '\0';
+    request_.appRunningUniqueId[MAX_APP_RUNNING_UNIQUE_ID_LEN - 1] = '\0';
+    if (!CheckRequestCredential()) {
+        DFXLOGE("Reject untrusted dump request.");
+        ReportCrashException(std::string(request_.processName), request_.pid,
+            static_cast<int32_t>(request_.uid), CrashExceptionCode::CRASH_DUMP_EINVAL);
+        return DumpErrorCode::DUMP_EINVAL;
+    }
+    auto processName = std::string(request_.processName);
+    SetCrashProcInfo(request_.type, processName, request_.pid, request_.uid);
 #if defined(DEBUG_CRASH_LOCAL_HANDLER)
     DFX_SetSigAlarmCallBack(SigAlarmCallBack);
 #endif

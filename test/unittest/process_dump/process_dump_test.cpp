@@ -14,6 +14,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <climits>
 #include <memory>
 #include <string>
 
@@ -32,6 +33,7 @@
 #include "dfx_util.h"
 #include "dfx_test_util.h"
 #include "dfx_socket_request.h"
+#include "proc_util.h"
 #include "lite_process_dumper.h"
 #include "minidump_dumper_test_helper.h"
 
@@ -879,5 +881,54 @@ HWTEST_F(ProcessDumpTest, ProcessDumperReadAppLogTest001, TestSize.Level0)
     dumper.ReadAppLog();
     EXPECT_FALSE(dumper.mergeLogString_.empty());
     GTEST_LOG_(INFO) << "ProcessDumperReadAppLogTest001: end.";
+}
+
+/**
+ * @tc.name: ProcessDumperCredentialTest001
+ * @tc.desc: test dump request credential validation
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, ProcessDumperCredentialTest001, TestSize.Level0)
+{
+    GTEST_LOG_(INFO) << "ProcessDumperCredentialTest001: start.";
+    ProcessDumper& dumper = ProcessDumper::GetInstance();
+    ProcessDumpRequest backup = dumper.request_;
+    dumper.request_ = {};
+    dumper.request_.pid = getpid();
+    dumper.request_.nsPid = getpid();
+    dumper.request_.tid = gettid();
+    dumper.request_.uid = getuid();
+    EXPECT_TRUE(dumper.CheckRequestCredential());
+
+    dumper.request_.uid = getuid() + 1;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+    dumper.request_.uid = getuid();
+
+    dumper.request_.nsPid = getpid() + 1;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+    dumper.request_.nsPid = getpid();
+
+    dumper.request_.tid = INT_MAX;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+    dumper.request_.tid = gettid();
+
+    dumper.request_.pid = 0;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+    dumper.request_.pid = -1;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+    dumper.request_.pid = INT_MAX;
+    dumper.request_.nsPid = INT_MAX;
+    EXPECT_FALSE(dumper.CheckRequestCredential());
+
+    long initUid = -1;
+    uint64_t sigBlk = 0;
+    if (GetUidAndSigBlk(1, initUid, sigBlk) && initUid != static_cast<long>(getuid())) {
+        dumper.request_.pid = 1;
+        dumper.request_.nsPid = 1;
+        dumper.request_.tid = 1;
+        EXPECT_FALSE(dumper.CheckRequestCredential());
+    }
+    dumper.request_ = backup;
+    GTEST_LOG_(INFO) << "ProcessDumperCredentialTest001: end.";
 }
 }

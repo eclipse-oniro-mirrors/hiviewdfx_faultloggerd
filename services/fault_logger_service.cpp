@@ -612,7 +612,7 @@ bool LiteProcDumperPipeService::Filter(const std::string &socketName, int32_t co
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return false;
     }
-    if  (creds.pid != requestData.pid && !CheckCallerUID(creds.uid)) {
+    if  (creds.pid != requestData.pid && creds.uid != getuid()) {
         return false;
     }
     int uid = GetRealUid(creds.uid);
@@ -695,7 +695,7 @@ bool LiteProcDumperService::Filter(const std::string& socketName, int32_t connec
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return false;
     }
-    if (creds.pid != requestData.pid && !CheckCallerUID(creds.uid)) {
+    if (creds.pid != requestData.pid && creds.uid != getuid()) {
         return false;
     }
     auto uid = GetRealUid(creds.uid);
