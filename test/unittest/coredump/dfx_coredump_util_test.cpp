@@ -229,6 +229,25 @@ HWTEST_F(DfxCoredumpUtilTest, CoredumpConfigManager003, TestSize.Level2)
 }
 
 /**
+ * @tc.name: CoredumpConfigManager004
+ * @tc.desc: test HWASAN profile in fault_coredump.json enables coredump for ASAN scenario
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxCoredumpUtilTest, CoredumpConfigManager004, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "CoredumpConfigManager004: start.";
+    auto& configManager = CoredumpConfigManager::GetInstance();
+    bool oldSwitch = configManager.dumpConfig_.coredumpSwitch;
+    std::string path = "/system/etc/fault_coredump.json";
+    auto ret = configManager.LoadProfileFromFile(path, "HWASAN");
+    EXPECT_TRUE(ret);
+    EXPECT_TRUE(configManager.GetConfig().coredumpSwitch);
+    EXPECT_TRUE(CoredumpController::VerifyProcess());
+    configManager.dumpConfig_.coredumpSwitch = oldSwitch;
+    GTEST_LOG_(INFO) << "CoredumpConfigManager004: end.";
+}
+
+/**
  * @tc.name: CoredumpController002
  * @tc.desc: test CoredumpController VerifyProcess
  * @tc.type: FUNC
