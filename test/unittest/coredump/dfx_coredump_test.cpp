@@ -297,16 +297,20 @@ HWTEST_F(DfxCoreDumpTest, FullCoredumpGenerator009, TestSize.Level2)
 
 /**
  * @tc.name: HwAsanDumpGenerator001
- * @tc.desc: test coredump StartFirstStageDump and StartSecondStageDump function
+ * @tc.desc: test HwAsanDumpGenerator LoadConfig loads HWASAN profile and enables coredump
  * @tc.type: FUNC
  */
 HWTEST_F(DfxCoreDumpTest, HwAsanDumpGenerator001, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "HwAsanDumpGenerator001: start.";
+    auto& configManager = CoredumpConfigManager::GetInstance();
+    bool oldSwitch = configManager.dumpConfig_.coredumpSwitch;
     ProcessDumpRequest request;
     HwAsanDumpGenerator generator(request);
     bool ret = generator.LoadConfig();
-    EXPECT_FALSE(ret);
+    EXPECT_TRUE(ret);
+    EXPECT_TRUE(configManager.GetConfig().coredumpSwitch);
+    configManager.dumpConfig_.coredumpSwitch = oldSwitch;
     GTEST_LOG_(INFO) << "HwAsanDumpGenerator001: end.";
 }
 

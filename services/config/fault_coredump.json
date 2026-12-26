@@ -25,6 +25,32 @@
                 "excludePaths": "[vvar]",
                 "requiredPriority": "rp"
             }
+        },
+        "HWASAN": {
+            "process": {
+                "prpsinfo": true,
+                "multiThread": true,
+                "auxv": true,
+                "dumpMappings": true
+            },
+            "threads": {
+                "prstatus": true,
+                "fpregset": true,
+                "siginfo": true,
+                "dumpAll": true,
+                "armPacMask": true,
+                "armTaggedAddrCtrl": true
+            },
+            "dumpType": "HWASAN",
+            "outputPath": "/data/storage/el2/base/files",
+            "maxCoredumpSize": 0,
+            "coredumpSwitch": true,
+            "dumperThreadCount": 2,
+            "loadCfg": {
+                "coredumpFilter": 0,
+                "excludePaths": "[vvar]",
+                "requiredPriority": "rp"
+            }
         }
     }
 }
