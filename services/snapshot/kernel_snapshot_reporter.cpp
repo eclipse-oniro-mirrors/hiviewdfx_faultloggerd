@@ -44,13 +44,21 @@ bool KernelSnapshotReporter::ReportCrashNoLogEvent(CrashMap& output)
 {
 #ifndef HISYSEVENT_DISABLE
     errno = 0;
-    int32_t uid = static_cast<int32_t>(strtol(output[CrashSection::UID].c_str(), nullptr, DECIMAL_BASE));
-    int32_t pid = static_cast<int32_t>(strtol(output[CrashSection::PID].c_str(), nullptr, DECIMAL_BASE));
+    long uidVal = strtol(output[CrashSection::UID].c_str(), nullptr, DECIMAL_BASE);
+    long pidVal = strtol(output[CrashSection::PID].c_str(), nullptr, DECIMAL_BASE);
     int64_t timeStamp = strtoll(output[CrashSection::TIME_STAMP].c_str(), nullptr, DECIMAL_BASE);
     if (errno == ERANGE) {
         DFXLOGE("Failed to convert string to number, error: %{public}s", strerror(errno));
         return false;
     }
+    if (uidVal < INT32_MIN || uidVal > INT32_MAX || pidVal < INT32_MIN ||
+        pidVal > INT32_MAX) {
+        DFXLOGE("Invalid pid/uid in kernel snapshot, pid: %{public}ld, uid: %{public}ld",
+            pidVal, uidVal);
+        return false;
+    }
+    int32_t uid = static_cast<int32_t>(uidVal);
+    int32_t pid = static_cast<int32_t>(pidVal);
 
     int ret = HiSysEventWrite(OHOS::HiviewDFX::HiSysEvent::Domain::RELIABILITY, "CPP_CRASH_NO_LOG",
         OHOS::HiviewDFX::HiSysEvent::EventType::FAULT,

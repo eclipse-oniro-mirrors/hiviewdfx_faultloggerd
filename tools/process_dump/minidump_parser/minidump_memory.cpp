@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <securec.h>
 
 #include "dfx_log.h"
 #include "minidump_config.h"
@@ -127,7 +128,12 @@ bool MinidumpMemoryRegion::GetMemoryAtAddressInternal(uint64_t address, T& value
         return false;
     }
 
-    value = *reinterpret_cast<const T*>(memory_->data() + offset);
+    // memcpy keeps the load alignment-safe and aliasing-safe: offset is an arbitrary
+    // target-process address delta, so data() + offset has no alignment guarantee for T.
+    if (memcpy_s(&value, sizeof(T), memory_->data() + offset, sizeof(T)) != EOK) {
+        DFXLOGE("MinidumpMemoryRegion memcpy failed");
+        return false;
+    }
     return true;
 }
 

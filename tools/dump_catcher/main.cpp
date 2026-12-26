@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <securec.h>
@@ -46,25 +47,34 @@ static void PrintCommandHelp()
     printf("-c cancel pid         | cancel to coredump the process of the pid.\n");
 }
 
-static void PrintCommandFailed()
+static bool ConvertToInt32(const char* str, int32_t& id)
 {
-    printf("%s\npid and tid and timeout must > 0.\n", DUMP_STACK_TAG_FAILED.c_str());
+    errno = 0;
+    char* endPtr = nullptr;
+    constexpr int decimalBase = 10; // 10 : decimal
+    long val = strtol(str, &endPtr, decimalBase);
+    if (errno == ERANGE) {
+        printf("%s parameter out of long range.\n", DUMP_STACK_TAG_FAILED.c_str());
+        return false;
+    }
+    if (endPtr == str || *endPtr != '\0') {
+        printf("%s parameter is not a valid number.\n", DUMP_STACK_TAG_FAILED.c_str());
+        return false;
+    }
+    if (val <= 0 || val > INT32_MAX) {
+        printf("%s parameter out of int32 or < 0.\n", DUMP_STACK_TAG_FAILED.c_str());
+        return false;
+    }
+    id = static_cast<int32_t>(val);
+    return true;
 }
-
 
 static int GetIdFromArgs(char *optarg, int32_t &id)
 {
-    int ret = 0;
-
-    if (atoi(optarg) > 0) {
-        ret = 1;
-        id = atoi(optarg);
-    } else {
-        ret = -1;
-        PrintCommandFailed();
+    if (!ConvertToInt32(optarg, id)) {
+        return -1;
     }
-
-    return ret;
+    return 1;
 }
 
 static int ExecuteCoredumpCmd(std::string subCmd, char* pidChar)

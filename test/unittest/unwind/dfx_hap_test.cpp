@@ -184,5 +184,72 @@ HWTEST_F(DfxHapTest, DfxHapTest007, TestSize.Level2)
     ASSERT_EQ(ret, false);
     GTEST_LOG_(INFO) << "DfxHapTest007: end.";
 }
+
+/**
+ * @tc.name: DfxHapTest008
+ * @tc.desc: test DfxHap ParseHapMemData with invalid map range
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxHapTest, DfxHapTest008, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxHapTest008: start.";
+    DfxHap dfxHap;
+    pid_t pid = 1;
+    auto map = std::make_shared<DfxMap>();
+    map->begin = 101; // 101 : simulate the begin value of DfxMap
+    map->end = 101; // 101 : equal to begin means an invalid map range
+    bool res = dfxHap.ParseHapMemData(pid, map);
+    ASSERT_EQ(res, false);
+    map->end = 100; // 100 : less than begin means an invalid map range and must not underflow
+    res = dfxHap.ParseHapMemData(pid, map);
+    ASSERT_EQ(res, false);
+    ASSERT_EQ(dfxHap.abcDataSize_, 0);
+    ASSERT_EQ(dfxHap.abcDataPtr_, nullptr);
+    GTEST_LOG_(INFO) << "DfxHapTest008: end.";
+}
+
+/**
+ * @tc.name: DfxHapTest009
+ * @tc.desc: test DfxHap ParseHapMemData with abc size exceeding the upper bound
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxHapTest, DfxHapTest009, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxHapTest009: start.";
+    DfxHap dfxHap;
+    pid_t pid = 1;
+    auto map = std::make_shared<DfxMap>();
+    map->begin = 1; // 1 : simulate the begin value of DfxMap
+    map->end = (1024ULL * 1024ULL * 1024ULL) + 2; // 1GB + 2 : exceeds the 1GB upper bound
+    bool res = dfxHap.ParseHapMemData(pid, map);
+    ASSERT_EQ(res, false);
+    ASSERT_EQ(dfxHap.abcDataPtr_, nullptr); // oversized map must not trigger any allocation
+    map->end = (1ULL << 62) + 1; // extreme size would exhaust memory if the bound check is missing
+    res = dfxHap.ParseHapMemData(pid, map);
+    ASSERT_EQ(res, false);
+    ASSERT_EQ(dfxHap.abcDataPtr_, nullptr);
+    GTEST_LOG_(INFO) << "DfxHapTest009: end.";
+}
+
+/**
+ * @tc.name: DfxHapTest010
+ * @tc.desc: test DfxHap ParseHapInfo with oversized ark code map
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxHapTest, DfxHapTest010, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxHapTest010: start.";
+    DfxHap dfxHap;
+    pid_t pid = 1;
+    uint64_t pc = 1;
+    auto map = std::make_shared<DfxMap>();
+    JsFunction jsFunction;
+    map->name = "[anon:ArkTS Code:libtest.z.so/test.js]"; // simulate an ark code map name
+    map->begin = 1; // 1 : simulate the begin value of DfxMap
+    map->end = (1024ULL * 1024ULL * 1024ULL) + 2; // 1GB + 2 : exceeds the 1GB upper bound
+    bool res = dfxHap.ParseHapInfo(pid, pc, map, &jsFunction);
+    ASSERT_EQ(res, false);
+    GTEST_LOG_(INFO) << "DfxHapTest010: end.";
+}
 } // namespace HiviewDFX
 } // namespace OHOS

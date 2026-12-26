@@ -125,7 +125,7 @@ public:
     bool Write() override;
     void SetKeyThreadData(CoredumpThread coreDumpKeyThreadData);
 private:
-    void ThreadNoteWrite(pid_t tid) const;
+    bool ThreadNoteWrite(pid_t tid) const;
     bool PrstatusWrite(pid_t tid);
     bool ArmPacMaskWrite(pid_t tid);
     bool FpregsetWrite(pid_t tid);

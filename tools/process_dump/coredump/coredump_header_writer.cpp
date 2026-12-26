@@ -24,6 +24,7 @@ namespace OHOS {
 namespace HiviewDFX {
 namespace {
     constexpr int ALIGN_SIZE = 8;
+    constexpr char SECTION_STR_TABLE[] = "\0.note\0.shstrtab\0.load\0.note.dfx.system.version\0";
 }
 
 bool ProgramSegmentHeaderWriter::Write()
@@ -142,25 +143,48 @@ bool SectionHeaderTableWriter::Write()
 {
     char *versionStartAddr = bw_.GetCurrent();
     std::string buildInfo = "Build info:" + DumpUtils::GetBuildInfo();
-    bw_.Write(buildInfo.c_str(), buildInfo.length() + 1);
+    if (!bw_.Write(buildInfo.c_str(), buildInfo.length() + 1)) {
+        DFXLOGE("Write build info fail, errno:%{public}d", errno);
+        return false;
+    }
 
     Elf64_Ehdr *elfHeader = reinterpret_cast<Elf64_Ehdr *>(bw_.GetBase());
-    Elf64_Phdr *programHeader = reinterpret_cast<Elf64_Phdr *>(bw_.GetBase() + sizeof(Elf64_Ehdr));
 
     char *strTableAddr = bw_.GetCurrent();
-    char strTable[] = "\0.note\0.shstrtab\0.load\0.note.dfx.system.version\0";
-    if (!bw_.Write(strTable, sizeof(strTable))) {
+    if (!bw_.Write(SECTION_STR_TABLE, sizeof(SECTION_STR_TABLE))) {
         DFXLOGE("Write strTable fail, errno:%{public}d", errno);
         return false;
     }
 
+    // Pre-check the whole section header table fits before raw pointer writes below.
     Elf64_Off offset = Elf64_Off(bw_.GetCurrent() - bw_.GetBase());
     uint8_t remain = offset % ALIGN_SIZE;
+    size_t alignPad = (remain == 0) ? 0 : (ALIGN_SIZE - remain);
+    size_t shdrTotal = static_cast<size_t>(elfHeader->e_shnum) * sizeof(Elf64_Shdr);
+    if (bw_.GetRemaining() < alignPad + shdrTotal) {
+        DFXLOGE("No enough space for section header table, remaining:%{public}zu, need:%{public}zu",
+            bw_.GetRemaining(), alignPad + shdrTotal);
+        return false;
+    }
     AdjustOffset(remain);
     elfHeader->e_shoff = static_cast<Elf64_Off>(bw_.GetCurrent() - bw_.GetBase());
-    (void)memset_s(bw_.GetCurrent(), sizeof(Elf64_Shdr), 0, sizeof(Elf64_Shdr));
-    bw_.Advance(sizeof(Elf64_Shdr));
+    if (memset_s(bw_.GetCurrent(), bw_.GetRemaining(), 0, sizeof(Elf64_Shdr)) != EOK) {
+        DFXLOGE("memset_s for null section header fail");
+        return false;
+    }
+    if (!bw_.Advance(sizeof(Elf64_Shdr))) {
+        DFXLOGE("Advance for null section header fail");
+        return false;
+    }
 
+    FillSectionHeaders(strTableAddr, versionStartAddr, buildInfo.length());
+    return true;
+}
+
+void SectionHeaderTableWriter::FillSectionHeaders(char *strTableAddr, char *versionStartAddr, size_t verLen)
+{
+    Elf64_Ehdr *elfHeader = reinterpret_cast<Elf64_Ehdr *>(bw_.GetBase());
+    Elf64_Phdr *programHeader = reinterpret_cast<Elf64_Phdr *>(bw_.GetBase() + sizeof(Elf64_Ehdr));
     Elf64_Shdr *sectionHeader = reinterpret_cast<Elf64_Shdr *>(bw_.GetCurrent());
     sectionHeader->sh_name = 0x01; // 0x01 : .note offset
     SectionHeaderFill(sectionHeader, SHT_NOTE, 0x00, programHeader);
@@ -178,12 +202,11 @@ bool SectionHeaderTableWriter::Write()
     SectionHeaderFill(sectionHeader, SHT_STRTAB, SHF_ALLOC, programHeader);
     sectionHeader->sh_addr = 0x00;
     sectionHeader->sh_offset = static_cast<Elf64_Off>(strTableAddr - bw_.GetBase());
-    sectionHeader->sh_size = sizeof(strTable);
+    sectionHeader->sh_size = sizeof(SECTION_STR_TABLE);
     sectionHeader += 1;
-    WriteSystemVersion(sectionHeader, versionStartAddr, buildInfo.length());
+    WriteSystemVersion(sectionHeader, versionStartAddr, verLen);
     sectionHeader += 1;
     bw_.SetCurrent(reinterpret_cast<char*>(sectionHeader));
-    return true;
 }
 
 void SectionHeaderTableWriter::AdjustOffset(uint8_t remain)

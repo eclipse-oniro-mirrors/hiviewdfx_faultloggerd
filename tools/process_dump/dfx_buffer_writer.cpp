@@ -261,26 +261,35 @@ int DfxBufferWriter::GetBufFd() const
 void DfxBufferWriter::RemoveFileIfNeed(const std::string& dirPath) const
 {
     const int maxFileCount = 5;
+    const std::string logFileType = "cppcrash";
     std::vector<std::string> files;
     OHOS::GetDirFiles(dirPath, files);
-    if (files.size() < maxFileCount) {
+
+    // Only files created by this module join the cleanup: foreign files never get
+    // sorted or deleted, and the sort key is uniform (tail from last '-'), which
+    // keeps the comparator a strict weak ordering.
+    std::vector<std::string> crashFiles;
+    for (const auto& file : files) {
+        auto namePos = file.find_last_of("/");
+        auto name = (namePos == std::string::npos) ? file : file.substr(namePos + 1);
+        if (name.compare(0, logFileType.size(), logFileType) == 0 &&
+            name.find("-") != std::string::npos) {
+            crashFiles.push_back(file);
+        }
+    }
+    if (crashFiles.size() < static_cast<size_t>(maxFileCount)) {
         return;
     }
 
-    std::sort(files.begin(), files.end(),
+    std::sort(crashFiles.begin(), crashFiles.end(),
         [](const std::string& lhs, const std::string& rhs) {
-        auto lhsSplitPos = lhs.find_last_of("-");
-        auto rhsSplitPos = rhs.find_last_of("-");
-        if (lhsSplitPos == std::string::npos || rhsSplitPos == std::string::npos) {
-            return lhs.compare(rhs) < 0;
-        }
-        return lhs.substr(lhsSplitPos).compare(rhs.substr(rhsSplitPos)) < 0;
-    });
+            return lhs.substr(lhs.find_last_of("-")) < rhs.substr(rhs.find_last_of("-"));
+        });
 
-    int deleteNum = static_cast<int>(files.size()) - (maxFileCount - 1);
+    int deleteNum = static_cast<int>(crashFiles.size()) - (maxFileCount - 1);
     for (int index = 0; index < deleteNum; index++) {
-        DFXLOGI("Now we delete file(%{public}s) due to exceed file max count.", files[index].c_str());
-        OHOS::RemoveFile(files[index]);
+        DFXLOGI("Now we delete file(%{public}s) due to exceed file max count.", crashFiles[index].c_str());
+        OHOS::RemoveFile(crashFiles[index]);
     }
 }
 

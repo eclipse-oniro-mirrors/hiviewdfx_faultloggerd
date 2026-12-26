@@ -31,19 +31,26 @@ bool CoredumpGenerator::TriggerCoredump()
     if (!MmapCoredumpFile()) {
         return false;
     }
-    WriteSegmentHeader();
-    WriteElfHeader();
-    WriteNoteSegment();
+    if (!WriteSegmentHeader() || !WriteElfHeader() || !WriteNoteSegment()) {
+        DFXLOGE("Failed to write coredump segment, elf header or note segment");
+        bw_.reset();
+        return false;
+    }
     return true;
 }
 
 void CoredumpGenerator::DumpMemoryForPid(pid_t vmPid)
 {
     if (!bw_) {
+        fileMgr_.UnlinkFile(fileMgr_.GetCoredumpFilePath());
+        FinishCoredump(false);
         return;
     }
-    WriteLoadSegment(vmPid);
-    WriteSectionHeader();
+    if (!WriteLoadSegment(vmPid) || !WriteSectionHeader()) {
+        fileMgr_.UnlinkFile(fileMgr_.GetCoredumpFilePath());
+        FinishCoredump(false);
+        return;
+    }
     fileMgr_.WriteNativeCoredump();
     auto ret = AdjustCoredumpFile();
     if (!ret) {
@@ -127,7 +134,9 @@ bool CoredumpGenerator::WriteNoteSegment()
 
     NoteSegmentWriter note(coredumpProc_, CoredumpMappingManager::GetInstance().GetMaps(), *bw_);
     note.SetKeyThreadData(coredumpKeyThread_);
-    note.Write();
+    if (!note.Write()) {
+        return false;
+    }
     return true;
 }
 
@@ -141,8 +150,15 @@ bool CoredumpGenerator::WriteLoadSegment(pid_t vmPid)
     if (!bw_) {
         return false;
     }
+    if (ePhnum_ == 0) {
+        DFXLOGE("Invalid phnum, segment header not written");
+        return false;
+    }
     LoadSegmentWriter segment(vmPid, ePhnum_, *bw_);
-    segment.Write();
+    if (!segment.Write()) {
+        DFXLOGE("Failed to write load segment");
+        return false;
+    }
     return true;
 }
 
@@ -154,7 +170,10 @@ bool CoredumpGenerator::WriteSectionHeader()
     }
 
     SectionHeaderTableWriter sectionHeaderTable(*bw_);
-    sectionHeaderTable.Write();
+    if (!sectionHeaderTable.Write()) {
+        DFXLOGE("Failed to write section header");
+        return false;
+    }
     return true;
 }
 
