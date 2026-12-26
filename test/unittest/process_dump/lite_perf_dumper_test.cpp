@@ -15,8 +15,10 @@
 
 #include <gtest/gtest.h>
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <securec.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "dfx_define.h"
@@ -68,6 +70,115 @@ HWTEST_F(LitePerfDumperTest, LitePerfDumper_ReadLperfAndCheck_002, TestSize.Leve
         close(fds[0]);
     }
     GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_002: end.";
+}
+
+static int32_t CheckLperfParamFromPipe(const LitePerfParam& input, LitePerfParam* output = nullptr)
+{
+    int fds[PIPE_NUM_SZ] = {-1, -1};
+    if (pipe(fds) != 0) {
+        ADD_FAILURE() << "Failed to create pipe.";
+        return -1;
+    }
+    ssize_t written = write(fds[1], &input, sizeof(input));
+    close(fds[1]);
+    if (written != static_cast<ssize_t>(sizeof(input))) {
+        close(fds[0]);
+        ADD_FAILURE() << "Failed to write lite perf param.";
+        return -1;
+    }
+    LitePerfParam result{};
+    int32_t ret = LitePerfDumper::GetInstance().ReadLperfAndCheck(result, fds[0]);
+    close(fds[0]);
+    if (output != nullptr) {
+        *output = result;
+    }
+    return ret;
+}
+
+/**
+ * @tc.name: LitePerfDumper_ReadLperfAndCheck_003
+ * @tc.desc: test LitePerfDumper accepts own process pid and tid
+ * @tc.type: FUNC
+ */
+HWTEST_F(LitePerfDumperTest, LitePerfDumper_ReadLperfAndCheck_003, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_003: start.";
+    LitePerfParam lperf{};
+    lperf.pid = getpid();
+    lperf.tids[0] = getpid();
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), 0);
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_003: end.";
+}
+
+/**
+ * @tc.name: LitePerfDumper_ReadLperfAndCheck_004
+ * @tc.desc: test LitePerfDumper rejects invalid pid
+ * @tc.type: FUNC
+ */
+HWTEST_F(LitePerfDumperTest, LitePerfDumper_ReadLperfAndCheck_004, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_004: start.";
+    LitePerfParam lperf{};
+    lperf.tids[0] = getpid();
+    lperf.pid = 0;
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+    lperf.pid = -1;
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+    lperf.pid = 9999999;
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_004: end.";
+}
+
+/**
+ * @tc.name: LitePerfDumper_ReadLperfAndCheck_005
+ * @tc.desc: test LitePerfDumper rejects tid not belonging to pid
+ * @tc.type: FUNC
+ */
+HWTEST_F(LitePerfDumperTest, LitePerfDumper_ReadLperfAndCheck_005, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_005: start.";
+    LitePerfParam lperf{};
+    lperf.pid = getpid();
+    lperf.tids[0] = getpid();
+    lperf.tids[1] = getpid() + 1;
+    LitePerfParam output{};
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf, &output), 0);
+    EXPECT_EQ(output.tids[0], getpid());
+    EXPECT_EQ(output.tids[1], 0);
+    lperf.tids[0] = getpid() + 1;
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+    lperf.tids[0] = 0;
+    EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_005: end.";
+}
+
+/**
+ * @tc.name: LitePerfDumper_ReadLperfAndCheck_006
+ * @tc.desc: test LitePerfDumper rejects target pid with different uid
+ * @tc.type: FUNC
+ */
+HWTEST_F(LitePerfDumperTest, LitePerfDumper_ReadLperfAndCheck_006, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_006: start.";
+    if (getuid() == 0) {
+        pid_t targetPid = fork();
+        ASSERT_GE(targetPid, 0);
+        if (targetPid == 0) {
+            if (setuid(FAULTLOGGERD_UID) != 0) {
+                _exit(1);
+            }
+            sleep(10); // 10 : keep target process alive
+            _exit(0);
+        }
+        usleep(100000); // 100000 : wait target process switch uid
+        LitePerfParam lperf{};
+        lperf.pid = targetPid;
+        lperf.tids[0] = targetPid;
+        EXPECT_EQ(CheckLperfParamFromPipe(lperf), -1);
+        kill(targetPid, SIGKILL);
+        waitpid(targetPid, nullptr, 0);
+    }
+    GTEST_LOG_(INFO) << "LitePerfDumper_ReadLperfAndCheck_006: end.";
 }
 
 /**

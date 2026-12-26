@@ -499,8 +499,9 @@ HWTEST_F(FaultLoggerdServiceTest, ReportExceptionClientTest03, TestSize.Level2)
  */
 HWTEST_F(FaultLoggerdServiceTest, StatsClientTest01, TestSize.Level2)
 {
-    FaultLoggerdStatsRequest requestData;
+    FaultLoggerdStatsRequest requestData = {};
     FillRequestHeadData(requestData.head, FaultLoggerClientType::DUMP_STATS_CLIENT);
+    requestData.pid = requestData.head.clientPid;
     requestData.type = FaultLoggerdStatType::DUMP_CATCHER;
 
     int32_t retCode = SendRequestToServer(SERVER_CRASH_SOCKET_NAME, &requestData, sizeof(requestData));
@@ -706,6 +707,46 @@ HWTEST_F(FaultLoggerdServiceTest, RestoreDumpableTest002, TestSize.Level2)
         EXPECT_FALSE(MiniDumpService::RestoreDumpable(pid));
     }
     GTEST_LOG_(INFO) << "RestoreDumpableTest002: end.";
+}
+/**
+ * @tc.name: BinderPidsDumpServiceTest001
+ * @tc.desc: test BinderPidsDumpService rejects invalid pid and wrong socket
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultLoggerdServiceTest, BinderPidsDumpServiceTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "BinderPidsDumpServiceTest001: start.";
+    BinderPidsDumpRequestData requestData{};
+    FillRequestHeadData(requestData.head, FaultLoggerClientType::BINDER_PIDS_DUMP_CLIENT);
+    requestData.pid = 0;
+    EXPECT_EQ(SendRequestToServer(SERVER_CRASH_SOCKET_NAME, &requestData, sizeof(requestData)),
+        ResponseCode::REQUEST_REJECT);
+    requestData.pid = -1;
+    EXPECT_EQ(SendRequestToServer(SERVER_CRASH_SOCKET_NAME, &requestData, sizeof(requestData)),
+        ResponseCode::REQUEST_REJECT);
+    requestData.pid = getpid();
+    EXPECT_EQ(SendRequestToServer(SERVER_SOCKET_NAME, &requestData, sizeof(requestData)),
+        ResponseCode::REQUEST_REJECT);
+    GTEST_LOG_(INFO) << "BinderPidsDumpServiceTest001: end.";
+}
+
+/**
+ * @tc.name: ProcStatusInfoServiceTest001
+ * @tc.desc: test ProcStatusInfoService rejects invalid pid and wrong socket
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultLoggerdServiceTest, ProcStatusInfoServiceTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "ProcStatusInfoServiceTest001: start.";
+    ProcStatusInfoRequestData requestData{};
+    FillRequestHeadData(requestData.head, FaultLoggerClientType::PROC_STATUS_QUERY_CLIENT);
+    requestData.pid = 0;
+    EXPECT_EQ(SendRequestToServer(SERVER_CRASH_SOCKET_NAME, &requestData, sizeof(requestData)),
+        ResponseCode::INVALID_REQUEST_DATA);
+    requestData.pid = getpid();
+    EXPECT_EQ(SendRequestToServer(SERVER_SOCKET_NAME, &requestData, sizeof(requestData)),
+        ResponseCode::REQUEST_REJECT);
+    GTEST_LOG_(INFO) << "ProcStatusInfoServiceTest001: end.";
 }
 #endif
 } // namespace HiviewDFX

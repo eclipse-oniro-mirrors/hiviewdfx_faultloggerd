@@ -24,6 +24,7 @@ namespace OHOS {
 namespace HiviewDFX {
 namespace FaultCommonUtil {
 bool GetUcredByPeerCred(struct ucred& rcred, int32_t connectionFd);
+bool CheckCrashSocketCredential(const struct ucred& creds, int32_t connectionFd);
 int32_t SendSignalToHapWatchdogThread(pid_t pid, const siginfo_t& si);
 int32_t SendSignalToProcess(pid_t pid, const siginfo_t& si);
 }

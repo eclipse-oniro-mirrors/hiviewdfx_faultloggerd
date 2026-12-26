@@ -14,6 +14,7 @@
  */
 
 #include "minidump_dumper_test_helper.h"
+#include "dfx_test_util.h"
 
 using namespace OHOS::HiviewDFX;
 using namespace testing::ext;
@@ -248,6 +249,7 @@ HWTEST_F(MinidumpDumperTest, MinidumpDumperTest055, TestSize.Level2)
  */
 HWTEST_F(MinidumpDumperTest, MinidumpDumperTest063, TestSize.Level2)
 {
+    ScopedFaultLoggerdUid scopedUid;
     MinidumpDumper dumper;
     dumper.request_ = {};
     dumper.request_.pid = getpid();

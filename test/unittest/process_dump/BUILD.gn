@@ -110,6 +110,7 @@ if (defined(ohos_lite)) {
       "fault_stack_test.cpp",
       "lperf_event_record_test.cpp",
       "lperf_events_test.cpp",
+      "lite_perf_dumper_test.cpp",
       "maps_test.cpp",
       "memory_near_register_test.cpp",
       "minidump_dumper_test.cpp",
@@ -144,7 +145,6 @@ if (defined(ohos_lite)) {
         "coredump_buffer_writer_test.cpp",
         "coredump_config_manager_test.cpp",
         "extra_crash_info_test.cpp",
-        "lite_perf_dumper_test.cpp",
         "submitter_stack_test.cpp",
       ]
     }

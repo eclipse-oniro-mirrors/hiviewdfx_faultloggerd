@@ -121,6 +121,7 @@ std::string GetRealCmdLine(pid_t pid)
     LoadStringFromFile(cmdlinePath, cmdLineCont);
     return cmdLineCont.c_str(); // clear zero char
 }
+
 }
 
 #ifndef HISYSEVENT_DISABLE
@@ -206,14 +207,15 @@ std::string StatsService::GetElfName(const FaultLoggerdStatsRequest& request)
 bool StatsService::Filter(const std::string& socketName, int32_t connectionFd,
     const FaultLoggerdStatsRequest& requestData)
 {
+    struct ucred creds{};
+    if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
+        return false;
+    }
     if (requestData.type == PROCESS_DUMP) {
-        return socketName == SERVER_CRASH_SOCKET_NAME;
+        return socketName == SERVER_CRASH_SOCKET_NAME &&
+            FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
     }
     if (requestData.type == DUMP_CATCHER) {
-        struct ucred creds{};
-        if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
-            return false;
-        }
         return CheckCallerUID(creds.uid);
     }
     return false;
@@ -287,7 +289,7 @@ int32_t FileDesService::OnRequest(const std::string& socketName, int32_t connect
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return ResponseCode::REQUEST_REJECT;
     }
-    if (!Filter(socketName, creds, requestData)) {
+    if (!Filter(socketName, connectionFd, creds, requestData)) {
         return ResponseCode::REQUEST_REJECT;
     }
     std::string filePath;
@@ -318,7 +320,7 @@ int32_t FileDesService::OnRequest(const std::string& socketName, int32_t connect
     return responseData;
 }
 
-bool FileDesService::Filter(const std::string& socketName, const struct ucred& creds,
+bool FileDesService::Filter(const std::string& socketName, int32_t connectionFd, const struct ucred& creds,
     const FaultLoggerdRequest& requestData)
 {
     switch (requestData.type) {
@@ -329,7 +331,10 @@ bool FileDesService::Filter(const std::string& socketName, const struct ucred& c
         case FaultLoggerType::FILE_DELETE_STACKTRACE:
         case FaultLoggerType::MINIDUMP:
         case FaultLoggerType::COREDUMP_LITE:
-            return socketName == SERVER_CRASH_SOCKET_NAME;
+            if (socketName != SERVER_CRASH_SOCKET_NAME) {
+                return false;
+            }
+            return FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
         default:
             return CheckRequestCredential(creds, requestData.pid);
     }
@@ -434,14 +439,15 @@ int32_t SdkDumpService::OnRequest(const std::string& socketName, int32_t connect
     return res;
 }
 
-bool PipeService::Filter(const std::string &socketName, const struct ucred& creds, const PipFdRequestData &requestData)
+bool PipeService::Filter(const std::string &socketName, int32_t connectionFd, const struct ucred& creds,
+    const PipFdRequestData &requestData)
 {
     if (requestData.pipeType > FaultLoggerPipeType::PIPE_FD_DELETE ||
         requestData.pipeType < FaultLoggerPipeType::PIPE_FD_READ) {
         return false;
     }
     if (socketName == SERVER_CRASH_SOCKET_NAME) {
-        return true;
+        return FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
     }
     return CheckCallerUID(creds.uid);
 }
@@ -453,7 +459,7 @@ int32_t PipeService::OnRequest(const std::string& socketName, int32_t connection
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return ResponseCode::REQUEST_REJECT;
     }
-    if (!Filter(socketName, creds, requestData)) {
+    if (!Filter(socketName, connectionFd, creds, requestData)) {
         return ResponseCode::REQUEST_REJECT;
     }
     int32_t responseData = ResponseCode::REQUEST_SUCCESS;
@@ -760,17 +766,15 @@ int32_t LiteProcDumperService::OnRequest(const std::string& socketName, int32_t 
 bool MiniDumpService::Filter(const std::string &socketName, int32_t connectionFd,
     const MiniDumpRequestData &requestData)
 {
-    // processdump marks the crashing pid on behalf of the target via the crash socket.
-    // Other dump services already trust this socket, so skip the self credential check.
-    if (socketName == SERVER_CRASH_SOCKET_NAME) {
-        return true;
-    }
-
     struct ucred creds{};
     if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
         return false;
     }
-
+    // processdump reports on behalf of the target via the crash socket: reuse
+    // CheckCrashSocketCredential instead of the pid == creds.pid self check below.
+    if (socketName == SERVER_CRASH_SOCKET_NAME) {
+        return FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
+    }
     if (requestData.pid != creds.pid) {
         DFXLOGE("pid mismatch: request %{public}d vs cred %{public}d",
             requestData.pid, creds.pid);
@@ -867,10 +871,27 @@ bool MiniDumpService::RestoreDumpable(pid_t pid)
     return true;
 }
 
-int32_t BinderPidsDumpService::OnRequest(const std::string& socketName, int32_t connectionFd,
+bool BinderPidsDumpService::Filter(const std::string& socketName, int32_t connectionFd,
     const BinderPidsDumpRequestData& requestData)
 {
     if (socketName != SERVER_CRASH_SOCKET_NAME) {
+        return false;
+    }
+    if (requestData.pid <= 0) {
+        DFXLOGE("%{public}s :: invalid pid: %{public}d.", FAULTLOGGERD_SERVICE_TAG, requestData.pid);
+        return false;
+    }
+    struct ucred creds{};
+    if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
+        return false;
+    }
+    return FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
+}
+
+int32_t BinderPidsDumpService::OnRequest(const std::string& socketName, int32_t connectionFd,
+    const BinderPidsDumpRequestData& requestData)
+{
+    if (!Filter(socketName, connectionFd, requestData)) {
         return ResponseCode::REQUEST_REJECT;
     }
     auto nsPids = SendSignalToBinderPid(requestData);
@@ -1043,15 +1064,27 @@ void BinderPidsDumpService::TempFileListener::OnTimeOut()
         FAULTLOGGERD_SERVICE_TAG, watchPath_.c_str(), pidsStr.c_str());
 }
 
+bool ProcStatusInfoService::Filter(const std::string& socketName, int32_t connectionFd)
+{
+    if (socketName != SERVER_CRASH_SOCKET_NAME) {
+        return false;
+    }
+    struct ucred creds{};
+    if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
+        return false;
+    }
+    return FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd);
+}
+
 int32_t ProcStatusInfoService::OnRequest(const std::string& socketName, int32_t connectionFd,
     const ProcStatusInfoRequestData& requestData)
 {
-    if (socketName != SERVER_CRASH_SOCKET_NAME) {
-        return ResponseCode::REQUEST_REJECT;
-    }
-    if (requestData.pid < 0) {
+    if (requestData.pid <= 0) {
         DFXLOGE("%{public}s :: invalid pid: %{public}d.", FAULTLOGGERD_SERVICE_TAG, requestData.pid);
         return ResponseCode::INVALID_REQUEST_DATA;
+    }
+    if (!Filter(socketName, connectionFd)) {
+        return ResponseCode::REQUEST_REJECT;
     }
     ProcStatusInfoResult result{};
     ProcInfo procInfo;

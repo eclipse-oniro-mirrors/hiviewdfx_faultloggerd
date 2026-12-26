@@ -437,11 +437,18 @@ HWTEST_F(DfxProcessDumpTest, DfxProcessDumpTest018, TestSize.Level2)
     GTEST_LOG_(INFO) << "DfxProcessDumpTest018: start.";
     DfxBufferWriter& ins = DfxBufferWriter::GetInstance();
     ProcessDumpRequest request {};
-    request.type = ProcessDumpType::DUMP_TYPE_MEM_LEAK;
-    ASSERT_TRUE(ins.InitBufferWriter(request));
+    request.pid = getpid();
+    request.nsPid = getpid();
+    request.tid = getpid();
+    request.uid = static_cast<uint32_t>(getuid());
+    {
+        ScopedFaultLoggerdUid scopedUid;
+        request.type = ProcessDumpType::DUMP_TYPE_MEM_LEAK;
+        ASSERT_TRUE(ins.InitBufferWriter(request));
 
-    request.type = ProcessDumpType::DUMP_TYPE_CPP_CRASH;
-    ASSERT_TRUE(ins.InitBufferWriter(request));
+        request.type = ProcessDumpType::DUMP_TYPE_CPP_CRASH;
+        ASSERT_TRUE(ins.InitBufferWriter(request));
+    }
 
     request.type = ProcessDumpType::DUMP_TYPE_DUMP_CATCH;
     ASSERT_FALSE(ins.InitBufferWriter(request));

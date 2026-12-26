@@ -19,12 +19,14 @@
 #include <vector>
 #include <list>
 #include <csignal>
+#include <cstdio>
 #include <regex>
 #include <sys/wait.h>
 #include <thread>
 #include <mutex>
 #include <atomic>
 #include <ctime>
+#include <unistd.h>
 
 #define NOINLINE __attribute__((noinline))
 
@@ -57,6 +59,27 @@ const char* const TEMP_DIR = "/data/log/faultlog/temp/";
 
 namespace OHOS {
 namespace HiviewDFX {
+constexpr uid_t FAULTLOGGERD_UID = 1202;
+
+class ScopedFaultLoggerdUid {
+public:
+    ScopedFaultLoggerdUid() : originalUid_(getuid())
+    {
+        if (setresuid(FAULTLOGGERD_UID, FAULTLOGGERD_UID, originalUid_) != 0) {
+            fprintf(stderr, "Failed to switch to faultloggerd uid.\n");
+        }
+    }
+
+    ~ScopedFaultLoggerdUid()
+    {
+        if (setresuid(originalUid_, originalUid_, originalUid_) != 0) {
+            fprintf(stderr, "Failed to restore original uid.\n");
+        }
+    }
+private:
+    uid_t originalUid_;
+};
+
 class TestScopedPidReaper {
 public:
     explicit TestScopedPidReaper(pid_t pid) : pid_(pid) {}

@@ -907,9 +907,12 @@ HWTEST_F(DumpCatcherInterfacesTest, DumpCatcherInterfacesTest032, TestSize.Level
 HWTEST_F(DumpCatcherInterfacesTest, DumpCatcherInterfacesTest033, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "DumpCatcherInterfacesTest033: start.";
-    int32_t fd = RequestFileDescriptor(FaultLoggerType::CPP_CRASH);
-    ASSERT_GT(fd, 0);
-    close(fd);
+    {
+        ScopedFaultLoggerdUid scopedUid;
+        int32_t fd = RequestFileDescriptor(FaultLoggerType::CPP_CRASH);
+        ASSERT_GT(fd, 0);
+        close(fd);
+    }
     pid_t pid = fork();
     if (pid == 0) {
         GTEST_LOG_(INFO) << "dump remote process, " << "pid:" << getppid() << ", tid:" << 0;
