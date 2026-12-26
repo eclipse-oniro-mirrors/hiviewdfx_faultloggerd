@@ -16,7 +16,10 @@
 #if defined(__aarch64__)
 #include "dfx_regs.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <securec.h>
+#include <csignal>
 #include <stdint.h>
 #include <sys/ptrace.h>
 #include <sys/uio.h>
@@ -52,8 +55,8 @@ void DfxRegsArm64::SetFromUcontext(const ucontext_t &context)
     regsData_[REG_AARCH64_X31] = static_cast<uintptr_t>(context.uc_mcontext.sp); // sp register
     regsData_[REG_AARCH64_PC] = static_cast<uintptr_t>(context.uc_mcontext.pc); // pc register
     regsData_[REG_AARCH64_PSTATE] = static_cast<uintptr_t>(context.uc_mcontext.pstate);
-    uint8_t* pMctxRes = reinterpret_cast<uint8_t*>(const_cast<long double*>(&context.uc_mcontext.__reserved[0]));
-    regsData_[REG_AARCH64_ESR] = *reinterpret_cast<uintptr_t*>(pMctxRes + sizeof(Aarch64FpsimdContext) +
+    const auto* pMctxRes = reinterpret_cast<const uint8_t*>(context.uc_mcontext.__reserved);
+    regsData_[REG_AARCH64_ESR] = *reinterpret_cast<const uintptr_t*>(pMctxRes + sizeof(Aarch64FpsimdContext) +
         sizeof(Aarch64CtxHead));
 }
 
@@ -129,12 +132,19 @@ std::string DfxRegsArm64::PrintRegs() const
     return regString;
 }
 
+// Detect a kernel signal frame at pc and restore the saved register file.
+// The frame is recognised by the sigreturn trampoline instruction pair; the
+// saved GPR block lives in the on-stack signal context at
+// SP + sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.regs).
+// The block is staged into a local array and committed to regsData_ only
+// after an overflow-safe, complete read, so a partial or unreadable snapshot
+// never corrupts the live registers (short read keeps the old values).
 bool DfxRegsArm64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> memory)
 {
-    if (memory == nullptr) {
+    if (memory == nullptr || regsData_.size() < REG_LAST) {
         return false;
     }
-    uint64_t data;
+    uint64_t data = 0;
     if (!memory->Read<uint64_t>(pc, &data, false)) {
         return false;
     }
@@ -148,10 +158,21 @@ bool DfxRegsArm64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> me
         return false;
     }
 
-    // SP + sizeof(siginfo_t) + uc_mcontext offset + X0 offset.
-    uintptr_t scAddr = regsData_[REG_SP] + sizeof(siginfo_t) + 0xb0 + 0x08;
+    // The saved register block starts at X0 in the signal context.
+    constexpr size_t regsOffset = sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.regs);
+    uintptr_t scAddr = 0;
+    if (__builtin_add_overflow(regsData_[REG_SP], regsOffset, &scAddr)) {
+        DFXLOGU("signal frame address overflow");
+        return false;
+    }
     DFXLOGU("scAddr: %{public}lx", scAddr);
-    memory->Read(scAddr, regsData_.data(), sizeof(uint64_t) * REG_LAST, false);
+    uintptr_t saved[REG_LAST] {};
+    if (!memory->Read(scAddr, &saved)) {
+        DFXLOGU("Read signal frame registers failed");
+        return false;
+    }
+    // Commit only after the whole saved block was read successfully.
+    std::copy_n(saved, REG_LAST, regsData_.begin());
     return true;
 }
 } // namespace HiviewDFX

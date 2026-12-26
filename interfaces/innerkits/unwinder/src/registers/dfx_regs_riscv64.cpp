@@ -16,6 +16,7 @@
 #if defined(__riscv) && defined(__riscv_xlen) && __riscv_xlen == 64
 #include "dfx_regs.h"
 
+#include <algorithm>
 #include <securec.h>
 #include <stdint.h>
 #include <sys/ptrace.h>
@@ -40,6 +41,7 @@ void DfxRegsRiscv64::SetFromUcontext(const ucontext_t &context)
 void DfxRegsRiscv64::SetFromFpMiniRegs(const uintptr_t* regs, const size_t size)
 {
     if (regs == nullptr || size < FP_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromFpMiniRegs: null regs or bad size");
         return;
     }
     regsData_[REG_FP] = regs[0]; // 0 : fp offset
@@ -51,6 +53,7 @@ void DfxRegsRiscv64::SetFromFpMiniRegs(const uintptr_t* regs, const size_t size)
 void DfxRegsRiscv64::SetFromQutMiniRegs(const uintptr_t* regs, const size_t size)
 {
     if (regs == nullptr || size < QUT_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromQutMiniRegs: null regs or bad size");
         return;
     }
     regsData_[REG_RISCV64_X20] = regs[1]; // 1 : X20 offset
@@ -109,7 +112,10 @@ std::string DfxRegsRiscv64::PrintRegs() const
 
 bool DfxRegsRiscv64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> memory)
 {
-    uint64_t data;
+    if (memory == nullptr || regsData_.size() < REG_LAST) {
+        return false;
+    }
+    uint64_t data = 0;
     if (!memory->Read<uint64_t>(pc, &data, false)) {
         return false;
     }
@@ -124,10 +130,20 @@ bool DfxRegsRiscv64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> 
     if (memcmp(&data, &liScall, scallSize) != 0) {
         return false;
     }
-    // SP + sizeof(siginfo_t) + uc_mcontext offset + X0 offset.
-    uintptr_t scAddr = regsData_[REG_SP] + sizeof(siginfo_t) + 0xb0 + 0x00;
+    // SP + sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.__gregs).
+    constexpr size_t regsOffset = sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.__gregs);
+    uintptr_t scAddr = 0;
+    if (__builtin_add_overflow(regsData_[REG_SP], regsOffset, &scAddr)) {
+        DFXLOGU("signal frame address overflow");
+        return false;
+    }
     DFXLOGU("[%{public}d]: scAddr: %{public}llx", __LINE__, scAddr);
-    memory->Read(scAddr, regsData_.data(), sizeof(uint64_t) * REG_LAST, false);
+    uintptr_t saved[REG_LAST] {};
+    if (!memory->Read(scAddr, &saved)) {
+        DFXLOGU("Read signal frame registers failed");
+        return false;
+    }
+    std::copy_n(saved, REG_LAST, regsData_.begin());
     return true;
 }
 } // namespace HiviewDFX

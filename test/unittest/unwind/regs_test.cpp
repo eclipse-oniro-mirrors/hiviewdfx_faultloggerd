@@ -14,10 +14,14 @@
  */
 
 #include <gtest/gtest.h>
+#include <cstddef>
 #include <ctime>
 #include <securec.h>
+#include <csignal>
 #include <string>
 #include <vector>
+#include "dfx_mmap.h"
+#include "dfx_memory.h"
 #include "dfx_ptrace.h"
 #include "dfx_regs.h"
 #define private public
@@ -53,6 +57,36 @@ struct Aarch64FpsimdContext {
     uint32_t fpcr;
     __uint128_t vregs[VREGS_ARRAY_LEN];
 };
+
+struct SignalFrameReadStub {
+    uintptr_t instructionAddr = 0;
+    uintptr_t magic = 0;
+    uintptr_t contextAddr = 0;
+    size_t readableWords = 0;
+    std::vector<uintptr_t> payload;
+};
+
+int SignalFrameReadAccessMem(uintptr_t addr, uintptr_t* val, void* arg)
+{
+    if (val == nullptr || arg == nullptr) {
+        return UNW_ERROR_INVALID_MEMORY;
+    }
+    auto* stub = static_cast<SignalFrameReadStub*>(arg);
+    if (addr == stub->instructionAddr) {
+        *val = stub->magic;
+        return UNW_ERROR_NONE;
+    }
+    if (addr < stub->contextAddr) {
+        return UNW_ERROR_INVALID_MEMORY;
+    }
+    uintptr_t offset = addr - stub->contextAddr;
+    size_t word = static_cast<size_t>(offset / sizeof(uintptr_t));
+    if ((offset % sizeof(uintptr_t)) != 0 || word >= stub->readableWords || word >= stub->payload.size()) {
+        return UNW_ERROR_INVALID_MEMORY;
+    }
+    *val = stub->payload[word];
+    return UNW_ERROR_NONE;
+}
 #endif
 
 /**
@@ -431,6 +465,242 @@ HWTEST_F(DfxRegsTest, DfxRegsDexPcTest001, TestSize.Level2)
     regs->SetDexPcSeen(false);
     EXPECT_FALSE(regs->DexPcSeen());
     GTEST_LOG_(INFO) << "DfxRegsDexPcTest001: end.";
+}
+
+/**
+ * @tc.name: DfxRegsSignalFrameReadTest001
+ * @tc.desc: test a short signal frame read is rejected without changing the register snapshot
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, DfxRegsSignalFrameReadTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxRegsSignalFrameReadTest001: start.";
+    auto regs = DfxRegs::Create();
+    ASSERT_NE(regs, nullptr);
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, nullptr));
+
+    auto accessors = std::make_shared<UnwindAccessors>();
+    accessors->AccessMem = &SignalFrameReadAccessMem;
+    auto memory = std::make_shared<DfxMemory>(UNWIND_TYPE_CUSTOMIZE, accessors);
+    ASSERT_NE(memory, nullptr);
+
+    SignalFrameReadStub stub;
+    stub.instructionAddr = 0x10014000;
+    stub.magic = 0xd4000001d2801168ULL;
+    uintptr_t stackPointer = 0x20000000;
+    stub.contextAddr = stackPointer + sizeof(siginfo_t) + 0xb0 + 0x08;
+    for (uintptr_t i = 0; i < REG_LAST; ++i) {
+        stub.payload.push_back(0x11110000ULL + i);
+    }
+    memory->SetCtx(&stub);
+    regs->SetSp(stackPointer);
+    std::vector<uintptr_t> before = regs->GetRegsData();
+
+    // Only the first register word is readable: the whole update must be rejected.
+    stub.readableWords = 1;
+    EXPECT_FALSE(regs->StepIfSignalFrame(stub.instructionAddr, memory));
+    EXPECT_EQ(regs->GetRegsData(), before);
+
+    // A complete frame replaces the register snapshot.
+    stub.readableWords = stub.payload.size();
+    EXPECT_TRUE(regs->StepIfSignalFrame(stub.instructionAddr, memory));
+    EXPECT_EQ(regs->GetRegsData(), stub.payload);
+    GTEST_LOG_(INFO) << "DfxRegsSignalFrameReadTest001: end.";
+}
+#endif
+
+/**
+ * @tc.name: DfxRegsNullMiniRegsTest001
+ * @tc.desc: test CreateFromRegs rejects a null mini register buffer
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, DfxRegsNullMiniRegsTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxRegsNullMiniRegsTest001: start.";
+    auto fpRegs = DfxRegs::CreateFromRegs(UnwindMode::FRAMEPOINTER_UNWIND, nullptr, FP_MINI_REGS_SIZE);
+    ASSERT_NE(fpRegs, nullptr);
+    auto qutRegs = DfxRegs::CreateFromRegs(UnwindMode::MINIMAL_UNWIND, nullptr, QUT_MINI_REGS_SIZE);
+    ASSERT_NE(qutRegs, nullptr);
+    GTEST_LOG_(INFO) << "DfxRegsNullMiniRegsTest001: end.";
+}
+
+#if defined(__aarch64__)
+/**
+ * @tc.name: Arm64SignalContextTest
+ * @tc.desc: Restore the entire saved register block only after a complete read.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, Arm64SignalContextTest, TestSize.Level2)
+{
+    constexpr uint64_t sigreturn = 0xd4000001d2801168ULL;
+    constexpr uintptr_t stack = sizeof(sigreturn);
+    constexpr size_t start = stack + sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.regs);
+    std::vector<uintptr_t> saved(REG_LAST);
+    for (size_t i = 0; i < saved.size(); ++i) {
+        saved[i] = i + 1;
+    }
+    const size_t bytes = saved.size() * sizeof(uintptr_t);
+    std::vector<uint8_t> image(start + bytes);
+    ASSERT_EQ(memcpy_s(image.data(), image.size(), &sigreturn, sizeof(sigreturn)), 0);
+    ASSERT_EQ(memcpy_s(image.data() + start, bytes, saved.data(), bytes), 0);
+    auto regs = DfxRegs::Create();
+    regs->SetSp(stack);
+    auto before = regs->GetRegsData();
+    auto partial = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(partial->Init(std::vector<uint8_t>(image.begin(), image.end() - 1)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, partial));
+    EXPECT_EQ(regs->GetRegsData(), before);
+
+    auto complete = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(complete->Init(std::move(image)));
+    ASSERT_TRUE(regs->StepIfSignalFrame(0, complete));
+    EXPECT_EQ(regs->GetRegsData(), saved);
+}
+#endif
+
+#if defined(__loongarch_lp64)
+/**
+ * @tc.name: LoongArchSignalContextTest
+ * @tc.desc: A signal context stores PC before the thirty-two general registers.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, LoongArchSignalContextTest, TestSize.Level2)
+{
+    constexpr uint64_t sigreturn = 0x002b000003822c0bULL;
+    constexpr uintptr_t stack = sizeof(sigreturn);
+    constexpr size_t start = stack + sizeof(siginfo_t);
+    constexpr uintptr_t savedPc = 0x2000;
+    constexpr uintptr_t savedSp = 0x3000;
+    ucontext_t context {};
+    context.uc_mcontext.__pc = savedPc;
+    context.uc_mcontext.__gregs[REG_SP] = savedSp;
+    context.uc_mcontext.__gregs[REG_LOONGARCH64_R31] = savedPc + 1;
+    std::vector<uint8_t> image(start + sizeof(context));
+    ASSERT_EQ(memcpy_s(image.data(), image.size(), &sigreturn, sizeof(sigreturn)), 0);
+    ASSERT_EQ(memcpy_s(image.data() + start, sizeof(context), &context, sizeof(context)), 0);
+    auto regs = DfxRegs::Create();
+    regs->SetSp(stack);
+    auto before = regs->GetRegsData();
+    auto partial = std::make_shared<DfxMmap>();
+    constexpr size_t prefixSize = start + offsetof(ucontext_t, uc_mcontext.__gregs) + sizeof(uintptr_t);
+    ASSERT_TRUE(partial->Init(std::vector<uint8_t>(image.begin(), image.begin() + prefixSize)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, partial));
+    EXPECT_EQ(regs->GetRegsData(), before);
+
+    auto complete = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(complete->Init(std::move(image)));
+    ASSERT_TRUE(regs->StepIfSignalFrame(0, complete));
+    EXPECT_EQ(regs->GetPc(), savedPc);
+    EXPECT_EQ(regs->GetSp(), savedSp);
+    EXPECT_EQ((*regs)[REG_LOONGARCH64_R31], savedPc + 1);
+}
+#endif
+
+#if defined(__arm__) || (defined(__riscv) && __riscv_xlen == 64) || defined(__x86_64__)
+/**
+ * @tc.name: SignalFrameGuardTest
+ * @tc.desc: null memory or a non-sigreturn pc must not alter the register file
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, SignalFrameGuardTest, TestSize.Level2)
+{
+    auto regs = DfxRegs::Create();
+    auto before = regs->GetRegsData();
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, nullptr));
+    EXPECT_EQ(regs->GetRegsData(), before);
+
+    auto memory = std::make_shared<DfxMmap>();
+    std::vector<uint8_t> image(64, 0); // 64 : not a sigreturn trampoline
+    ASSERT_TRUE(memory->Init(std::move(image)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, memory));
+    EXPECT_EQ(regs->GetRegsData(), before);
+}
+#endif
+
+#if defined(__riscv) && __riscv_xlen == 64
+/**
+ * @tc.name: Riscv64SignalContextShortReadTest
+ * @tc.desc: Restore the saved register block only after a complete read.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, Riscv64SignalContextShortReadTest, TestSize.Level2)
+{
+    constexpr uint64_t sigreturn = 0x0000007308b00893ULL;
+    constexpr uintptr_t stack = sizeof(sigreturn);
+    constexpr size_t start = stack + sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext.__gregs);
+    std::vector<uintptr_t> saved(REG_LAST);
+    for (size_t i = 0; i < saved.size(); ++i) {
+        saved[i] = i + 1;
+    }
+    const size_t bytes = saved.size() * sizeof(uintptr_t);
+    std::vector<uint8_t> image(start + bytes);
+    ASSERT_EQ(memcpy_s(image.data(), image.size(), &sigreturn, sizeof(sigreturn)), 0);
+    ASSERT_EQ(memcpy_s(image.data() + start, bytes, saved.data(), bytes), 0);
+    auto regs = DfxRegs::Create();
+    regs->SetSp(stack);
+    auto before = regs->GetRegsData();
+    auto partial = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(partial->Init(std::vector<uint8_t>(image.begin(), image.end() - 1)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, partial));
+    EXPECT_EQ(regs->GetRegsData(), before);
+    auto complete = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(complete->Init(std::move(image)));
+    ASSERT_TRUE(regs->StepIfSignalFrame(0, complete));
+    EXPECT_EQ(regs->GetRegsData(), saved);
+}
+#endif
+
+#if defined(__x86_64__)
+/**
+ * @tc.name: X8664SignalContextShortReadTest
+ * @tc.desc: A truncated mcontext read must not alter the register file.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, X8664SignalContextShortReadTest, TestSize.Level2)
+{
+    constexpr uint64_t sigreturn = 0x0f0000000fc0c748ULL;
+    constexpr uint16_t syscall = 0x0f05;
+    constexpr uintptr_t stack = 0x40;
+    constexpr size_t start = stack + offsetof(ucontext_t, uc_mcontext);
+    const size_t bytes = sizeof(ucontext_t{}.uc_mcontext);
+    std::vector<uint8_t> image(start + bytes, 0);
+    ASSERT_EQ(memcpy_s(image.data(), image.size(), &sigreturn, sizeof(sigreturn)), 0);
+    ASSERT_EQ(memcpy_s(image.data() + sizeof(sigreturn), image.size() - sizeof(sigreturn),
+        &syscall, sizeof(syscall)), 0);
+    auto regs = DfxRegs::Create();
+    regs->SetSp(stack);
+    auto before = regs->GetRegsData();
+    auto partial = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(partial->Init(std::vector<uint8_t>(image.begin(), image.end() - 1)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, partial));
+    EXPECT_EQ(regs->GetRegsData(), before);
+    auto complete = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(complete->Init(std::move(image)));
+    EXPECT_TRUE(regs->StepIfSignalFrame(0, complete));
+}
+#endif
+
+#if defined(__arm__)
+/**
+ * @tc.name: ArmSignalContextShortReadTest
+ * @tc.desc: A truncated signal register block must not alter the register file.
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxRegsTest, ArmSignalContextShortReadTest, TestSize.Level2)
+{
+    constexpr uint32_t sigreturn = 0xe3a070ad; // mov r7, #0xad (rt_sigreturn)
+    constexpr uintptr_t stack = sizeof(sigreturn);
+    constexpr size_t start = stack + sizeof(siginfo_t) + 0x14 + 0xc;
+    const size_t bytes = REG_LAST * sizeof(uintptr_t);
+    std::vector<uint8_t> image(start + bytes, 0);
+    ASSERT_EQ(memcpy_s(image.data(), image.size(), &sigreturn, sizeof(sigreturn)), 0);
+    auto regs = DfxRegs::Create();
+    regs->SetSp(stack);
+    auto before = regs->GetRegsData();
+    auto partial = std::make_shared<DfxMmap>();
+    ASSERT_TRUE(partial->Init(std::vector<uint8_t>(image.begin(), image.end() - 1)));
+    EXPECT_FALSE(regs->StepIfSignalFrame(0, partial));
+    EXPECT_EQ(regs->GetRegsData(), before);
 }
 #endif
 }

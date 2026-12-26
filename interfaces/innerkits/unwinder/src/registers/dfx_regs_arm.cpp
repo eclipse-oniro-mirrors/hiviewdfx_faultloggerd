@@ -16,6 +16,7 @@
 #if defined(__arm__)
 #include "dfx_regs.h"
 
+#include <algorithm>
 #include <securec.h>
 #include "dfx_define.h"
 #include "dfx_log.h"
@@ -69,7 +70,8 @@ void DfxRegsArm::SetFromUcontext(const ucontext_t& context)
 
 void DfxRegsArm::SetFromFpMiniRegs(const uintptr_t* regs, const size_t size)
 {
-    if (size < FP_MINI_REGS_SIZE) {
+    if (regs == nullptr || size < FP_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromFpMiniRegs: null regs or bad size");
         return;
     }
     regsData_[REG_ARM_R7] = regs[0]; // 0: R7 offset
@@ -80,7 +82,8 @@ void DfxRegsArm::SetFromFpMiniRegs(const uintptr_t* regs, const size_t size)
 
 void DfxRegsArm::SetFromQutMiniRegs(const uintptr_t* regs, const size_t size)
 {
-    if (size < QUT_MINI_REGS_SIZE) {
+    if (regs == nullptr || size < QUT_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromQutMiniRegs: null regs or bad size");
         return;
     }
     regsData_[REG_ARM_R4] = regs[0]; // 0 : r4 offset
@@ -124,76 +127,91 @@ std::string DfxRegsArm::PrintRegs() const
     return regString;
 }
 
+namespace {
+constexpr uintptr_t ARM_UC_MCONTEXT_OFFSET = 0x14; // arm ucontext uc_mcontext offset
+constexpr uintptr_t ARM_R0_OFFSET = 0xc;           // r0 offset within the mcontext
+constexpr uintptr_t ARM_RT_SIGINFO_GAP = 8;        // eight bytes gap before siginfo
+constexpr uint32_t ARM_NON_RT_MAGIC = 0x5ac3c35a;  // non-RT siginfo marker
+
+bool IsNonRtSigreturn(uint32_t data)
+{
+    return data == MOV_R7_SIGRETURN || data == ARM_SIGRETURN ||
+        data == THUMB_SIGRETURN || data == THUMB2_SIGRETURN;
+}
+
+bool IsRtSigreturn(uint32_t data)
+{
+    return data == MOV_R7_RT_SIGRETURN || data == ARM_RT_SIGRETURN ||
+        data == THUMB_RT_SIGRETURN || data == THUMB2_RT_SIGRETURN;
+}
+
+bool ArmSignalAddr(uintptr_t spAddr, uintptr_t offset, uintptr_t& scAddr)
+{
+    if (__builtin_add_overflow(spAddr, offset, &scAddr)) {
+        DFXLOGU("signal frame address overflow");
+        return false;
+    }
+    return true;
+}
+
+// non-RT __restore: SP + uc_mcontext + r0 (when siginfo marker present) else SP + r0.
+bool ArmNonRtContextAddr(DfxMemory& memory, uintptr_t spAddr, uintptr_t& scAddr)
+{
+    uint32_t data = 0;
+    if (!memory.Read<uint32_t>(spAddr, &data, false)) {
+        return false;
+    }
+    const uintptr_t offset = (data == ARM_NON_RT_MAGIC) ? ARM_UC_MCONTEXT_OFFSET + ARM_R0_OFFSET : ARM_R0_OFFSET;
+    return ArmSignalAddr(spAddr, offset, scAddr);
+}
+
+// RT __restore_rt: SP + [8 +] sizeof(siginfo_t) + uc_mcontext + r0.
+bool ArmRtContextAddr(DfxMemory& memory, uintptr_t spAddr, uintptr_t& scAddr)
+{
+    uint32_t data = 0;
+    if (!memory.Read<uint32_t>(spAddr, &data, false)) {
+        return false;
+    }
+    const uintptr_t base = sizeof(siginfo_t) + ARM_UC_MCONTEXT_OFFSET + ARM_R0_OFFSET;
+    const uintptr_t offset = (data == spAddr + ARM_RT_SIGINFO_GAP) ? base + ARM_RT_SIGINFO_GAP : base;
+    return ArmSignalAddr(spAddr, offset, scAddr);
+}
+} // namespace
+
 bool DfxRegsArm::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> memory)
 {
+    if (memory == nullptr || regsData_.size() < REG_LAST) {
+        return false;
+    }
     // The least bit denotes thumb/arm mode. Do not read there.
     pc = pc & ~0x1;
-
-    uint32_t data;
+    uint32_t data = 0;
     if (!memory->Read<uint32_t>(pc, &data, false)) {
         return false;
     }
     DFXLOGU("data: %{public}x", data);
-
     uintptr_t scAddr = 0;
-    if (data == MOV_R7_SIGRETURN || data == ARM_SIGRETURN
-        || data == THUMB_SIGRETURN || data == THUMB2_SIGRETURN) {
-        uintptr_t spAddr = regsData_[REG_SP];
-        // non-RT sigreturn call.
-        // __restore:
-        //
-        // Form 1 (arm):
-        // 0x77 0x70              mov r7, #0x77
-        // 0xa0 0xe3              svc 0x00000000
-        //
-        // Form 2 (arm):
-        // 0x77 0x00 0x90 0xef    svc 0x00900077
-        //
-        // Form 3 (thumb):
-        // 0x77 0x27              movs r7, #77
-        // 0x00 0xdf              svc 0
-        if (!memory->Read<uint32_t>(spAddr, &data, false)) {
+    const uintptr_t spAddr = regsData_[REG_SP];
+    if (IsNonRtSigreturn(data)) {
+        if (!ArmNonRtContextAddr(*memory, spAddr, scAddr)) {
             return false;
         }
-        if (data == 0x5ac3c35a) {
-            // SP + uc_mcontext offset + r0 offset.
-            scAddr = spAddr + 0x14 + 0xc;
-        } else {
-            // SP + r0 offset
-            scAddr = spAddr + 0xc;
-        }
-    } else if (data == MOV_R7_RT_SIGRETURN || data == ARM_RT_SIGRETURN
-        || data == THUMB_RT_SIGRETURN || data == THUMB2_RT_SIGRETURN) {
-        uintptr_t spAddr = regsData_[REG_SP];
-        // RT sigreturn call.
-        // __restore_rt:
-        //
-        // Form 1 (arm):
-        // 0xad 0x70      mov r7, #0xad
-        // 0xa0 0xe3      svc 0x00000000
-        //
-        // Form 2 (arm):
-        // 0xad 0x00 0x90 0xef    svc 0x009000ad
-        //
-        // Form 3 (thumb):
-        // 0xad 0x27              movs r7, #ad
-        // 0x00 0xdf              svc 0
-        if (!memory->Read<uint32_t>(spAddr, &data, false)) {
+    } else if (IsRtSigreturn(data)) {
+        if (!ArmRtContextAddr(*memory, spAddr, scAddr)) {
             return false;
-        }
-        if (data == spAddr + 8) { // 8 : eight bytes offset
-            // SP + 8 + sizeof(siginfo_t) + uc_mcontext_offset + r0 offset
-            scAddr = spAddr + 8 + sizeof(siginfo_t) + 0x14 + 0xc; // 8 : eight bytes offset
-        } else {
-            // SP + sizeof(siginfo_t) + uc_mcontext_offset + r0 offset
-            scAddr = spAddr + sizeof(siginfo_t) + 0x14 + 0xc;
         }
     }
     if (scAddr == 0) {
+        DFXLOGU("StepIfSignalFrame: invalid signal context address");
         return false;
     }
     DFXLOGU("scAddr: %{public}x", scAddr);
-    memory->Read(scAddr, regsData_.data(), sizeof(uint32_t) * REG_LAST, false);
+    uintptr_t saved[REG_LAST] {};
+    if (!memory->Read(scAddr, &saved)) {
+        DFXLOGU("Read signal frame registers failed");
+        return false;
+    }
+    std::copy_n(saved, REG_LAST, regsData_.begin());
     return true;
 }
 } // namespace HiviewDFX

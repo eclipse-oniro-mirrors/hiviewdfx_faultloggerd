@@ -101,7 +101,11 @@ std::string DfxRegsX86_64::PrintRegs() const
 
 bool DfxRegsX86_64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> memory)
 {
-    uint64_t data;
+    if (memory == nullptr || regsData_.size() < REG_LAST) {
+        DFXLOGE("StepIfSignalFrame: null memory or bad register file");
+        return false;
+    }
+    uint64_t data = 0;
     if (!memory->Read<uint64_t>(pc, &data, false)) {
         return false;
     }
@@ -115,7 +119,7 @@ bool DfxRegsX86_64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> m
         return false;
     }
 
-    uint16_t data2;
+    uint16_t data2 = 0;
     pc += sizeof(uint64_t);
     if (!memory->Read<uint16_t>(pc, &data2, false) || (data2 != 0x0f05)) {
         DFXLOGU("data2: %{public}x", data2);
@@ -124,10 +128,20 @@ bool DfxRegsX86_64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> m
 
     // Read the mcontext data from the stack.
     // sp points to the ucontext data structure, read only the mcontext part.
-    ucontext_t ucontext;
-    uintptr_t scAddr = regsData_[REG_SP] + 0x28;
+    ucontext_t ucontext = {};
+    constexpr size_t mcontextOffset = offsetof(ucontext_t, uc_mcontext);
+    uintptr_t scAddr = 0;
+    if (__builtin_add_overflow(regsData_[REG_SP], mcontextOffset, &scAddr)) {
+        DFXLOGU("signal frame address overflow");
+        return false;
+    }
     DFXLOGU("[%{public}d]: scAddr: %{public}" PRIu64 "", __LINE__, scAddr);
-    memory->Read(scAddr, &ucontext.uc_mcontext, sizeof(ucontext.uc_mcontext), false);
+    const size_t expectedBytes = sizeof(ucontext.uc_mcontext);
+    size_t bytesRead = memory->Read(scAddr, &ucontext.uc_mcontext, expectedBytes, false);
+    if (bytesRead != expectedBytes) {
+        DFXLOGU("Read mcontext failed: %{public}zu/%{public}zu", bytesRead, expectedBytes);
+        return false;
+    }
     SetFromUcontext(ucontext);
     return true;
 }

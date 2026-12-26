@@ -16,7 +16,9 @@
 #if defined(__loongarch_lp64)
 #include "dfx_regs.h"
 
+#include <cstddef>
 #include <securec.h>
+#include <csignal>
 #include <stdint.h>
 #include <sys/ptrace.h>
 #include <sys/uio.h>
@@ -39,7 +41,8 @@ void DfxRegsLoongArch64::SetFromUcontext(const ucontext_t &context)
 
 void DfxRegsLoongArch64::SetFromFpMiniRegs(const uintptr_t* regs, const size_t size)
 {
-    if (size < FP_MINI_REGS_SIZE) {
+    if (regs == nullptr || size < FP_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromFpMiniRegs: null regs or bad size");
         return;
     }
     regsData_[REG_FP] = regs[0]; // 0 : fp offset
@@ -50,7 +53,8 @@ void DfxRegsLoongArch64::SetFromFpMiniRegs(const uintptr_t* regs, const size_t s
 
 void DfxRegsLoongArch64::SetFromQutMiniRegs(const uintptr_t* regs, const size_t size)
 {
-    if (size < QUT_MINI_REGS_SIZE) {
+    if (regs == nullptr || size < QUT_MINI_REGS_SIZE) {
+        DFXLOGU("SetFromQutMiniRegs: null regs or bad size");
         return;
     }
 
@@ -106,9 +110,19 @@ std::string DfxRegsLoongArch64::PrintRegs() const
     return regString;
 }
 
+// Detect a kernel signal frame at pc and restore the saved machine context.
+// Recognised by the vDSO sigreturn instruction pair; the saved context lives
+// on the stack at SP + sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext).
+// In mcontext the PC precedes the GPRs while in regsData_ it follows them, so
+// the whole context is staged and mapped via SetFromUcontext (never a raw
+// block copy) and only after an overflow-safe, complete read.
 bool DfxRegsLoongArch64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemory> memory)
 {
-    uint64_t data;
+    if (memory == nullptr || regsData_.size() < REG_LAST) {
+        DFXLOGE("StepIfSignalFrame: null memory or bad register file");
+        return false;
+    }
+    uint64_t data = 0;
     if (!memory->Read<uint64_t>(pc, &data, false)) {
         return false;
     }
@@ -124,10 +138,21 @@ bool DfxRegsLoongArch64::StepIfSignalFrame(uintptr_t pc, std::shared_ptr<DfxMemo
         return false;
     }
 
-    // SP + sizeof(siginfo_t) + mcontext_gregs offset.
-    uintptr_t scAddr = regsData_[REG_SP] + sizeof(siginfo_t) + 0xb8;
-    DFXLOGU("scAddr: %llx", scAddr);
-    memory->Read(scAddr, regsData_.data(), sizeof(uint64_t) * REG_LAST, false);
+    // The saved PC precedes the GPRs in mcontext, but follows them in regsData_.
+    constexpr size_t contextOffset = sizeof(siginfo_t) + offsetof(ucontext_t, uc_mcontext);
+    uintptr_t scAddr = 0;
+    if (__builtin_add_overflow(regsData_[REG_SP], contextOffset, &scAddr)) {
+        DFXLOGU("signal frame address overflow");
+        return false;
+    }
+    DFXLOGU("scAddr: %{public}llx", (unsigned long long)scAddr);
+    ucontext_t saved {};
+    if (!memory->Read(scAddr, &saved.uc_mcontext)) {
+        DFXLOGU("Read signal frame mcontext failed");
+        return false;
+    }
+    // Map PC/GPRs in the architecture-correct order after a complete read.
+    SetFromUcontext(saved);
     return true;
 }
 } // namespace HiviewDFX
