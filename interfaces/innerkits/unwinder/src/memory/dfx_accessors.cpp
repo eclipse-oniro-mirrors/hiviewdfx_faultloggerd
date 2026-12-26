@@ -178,9 +178,10 @@ int DfxAccessorsRemote::AccessMem(uintptr_t addr, uintptr_t *val, void *arg)
         return UNW_ERROR_INVALID_CONTEXT;
     }
 
-    if (ctx->map != nullptr && ctx->map->elf != nullptr) {
+    std::shared_ptr<DfxElf> elf = (ctx->map != nullptr) ? ctx->map->elf : nullptr;
+    if (elf != nullptr) {
         uintptr_t pos = ctx->map->GetRelPc(addr);
-        if (ctx->map->elf->Read(pos, val, sizeof(uintptr_t))) {
+        if (elf->Read(pos, val, sizeof(uintptr_t))) {
             DFXLOGU("Read elf mmap pos: %{public}p", (void *)pos);
             return UNW_ERROR_NONE;
         }

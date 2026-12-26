@@ -313,8 +313,9 @@ bool DfxMap::IsVdsoMap()
 
 uint64_t DfxMap::GetRelPc(uint64_t pc)
 {
-    if (GetElf() != nullptr) {
-        return GetElf()->GetRelPc(pc, begin, offset);
+    std::shared_ptr<DfxElf> elf = GetElf();
+    if (elf != nullptr) {
+        return elf->GetRelPc(pc, begin, offset);
     }
     if (prevMap != nullptr) {
         return (pc - prevMap->begin);

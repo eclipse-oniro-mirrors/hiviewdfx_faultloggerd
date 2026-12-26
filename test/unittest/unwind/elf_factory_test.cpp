@@ -870,6 +870,12 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest017, TestSize.Level2)
     ASSERT_NE(hapFactory, nullptr);
     EXPECT_EQ(hapMap.offset, 0x800U); // 0x800 : relative to the previous hap map
 
+    // hap map without prevMap: skip rebasing instead of dereferencing null
+    DfxMap hapMapNoPrev(0x7001000, 0x7002000, 0x1000, PROT_READ, "/data/storage/el1/bundle/test.hap");
+    auto noPrevFactory = ElfFactorySelector::Select(hapMapNoPrev, getpid());
+    ASSERT_NE(noPrevFactory, nullptr);
+    EXPECT_EQ(hapMapNoPrev.offset, 0x1000U); // 0x1000 : offset kept as-is when prevMap is null
+
     DfxMap apkMap(0x7100000, 0x7101000, 0x2000, PROT_READ, "/data/app/el1/bundle/test.apk");
     apkMap.prevMap = prev;
     auto apkFactory = ElfFactorySelector::Select(apkMap, getpid());
