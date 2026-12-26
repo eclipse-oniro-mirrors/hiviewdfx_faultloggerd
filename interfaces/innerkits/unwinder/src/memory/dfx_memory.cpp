@@ -64,6 +64,10 @@ DfxMemory::DfxMemory(const UnwindType& unwindType, std::shared_ptr<UnwindAccesso
 
 bool DfxMemory::ReadReg(int regIdx, uintptr_t* val)
 {
+    if (val == nullptr) {
+        DFXLOGE("ReadReg: null output pointer");
+        return false;
+    }
     if (acc_ != nullptr && acc_->AccessReg(regIdx, val, ctx_) == UNW_ERROR_NONE) {
         return true;
     }
@@ -72,6 +76,10 @@ bool DfxMemory::ReadReg(int regIdx, uintptr_t* val)
 
 bool DfxMemory::ReadMem(uintptr_t addr, uintptr_t* val)
 {
+    if (val == nullptr) {
+        DFXLOGE("ReadMem: null output pointer");
+        return false;
+    }
     if (acc_ != nullptr && acc_->AccessMem(addr, val, ctx_) == UNW_ERROR_NONE) {
         return true;
     }
@@ -321,7 +329,12 @@ uintptr_t DfxMemory::ReadEncodedValue(uintptr_t& addr, uint8_t encoding)
 
     if (encoding & DW_EH_PE_indirect) {
         uintptr_t indirectAddr = val;
-        Read<uintptr_t>(indirectAddr, &val, true);
+        uintptr_t indirectValue = 0;
+        if (!Read<uintptr_t>(indirectAddr, &indirectValue, true)) {
+            DFXLOGU("ReadEncodedValue: indirect read failed at %{public}llx", (unsigned long long)indirectAddr);
+            return 0;
+        }
+        val = indirectValue;
     }
     return val;
 }
