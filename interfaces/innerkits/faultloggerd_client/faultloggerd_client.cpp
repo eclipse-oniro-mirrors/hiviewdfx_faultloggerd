@@ -262,6 +262,7 @@ std::string SaveCoredumpToFileTimeout(int32_t targetPid, int timeoutMs)
         DFXLOGE("%{public}s get msg from socket fail", __func__);
         return "";
     }
+    coredumpResult.fileName[sizeof(coredumpResult.fileName) - 1] = '\0';
 
     DFXLOGI("%{public}s has received retCode : %{public}d and filename: %{public}s", __func__,
             coredumpResult.retCode, coredumpResult.fileName);

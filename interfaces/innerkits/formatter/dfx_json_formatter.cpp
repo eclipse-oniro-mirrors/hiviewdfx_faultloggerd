@@ -579,20 +579,30 @@ static bool ParseThreadInfoFromStack(const std::string& stackContent, int32_t ti
  * @brief Parse file info from JS stack frame.
  * Format: "/path/to/file.js:123:456" -> fileName="/path/to/file.js", line=123, column=456
  */
+static bool ParseJsPosValue(const std::string& str, int32_t& out)
+{
+    long val = 0;
+    if (!SafeStrtolCpp(str, val, DECIMAL_BASE) || val < INT32_MIN || val > INT32_MAX) {
+        return false;
+    }
+    out = static_cast<int32_t>(val);
+    return true;
+}
+
 static void ParseJsFileInfo(const std::string& fileInfo, std::string& fileName, int32_t& line, int32_t& column)
 {
     size_t colonPos2 = fileInfo.rfind(':');
-    if (colonPos2 == std::string::npos) {
+    if (colonPos2 == std::string::npos || colonPos2 == 0) {
         fileName = fileInfo;
         return;
     }
-    column = std::atoi(fileInfo.substr(colonPos2 + 1).c_str());
+    (void)ParseJsPosValue(fileInfo.substr(colonPos2 + 1), column);
     size_t colonPos1 = fileInfo.rfind(':', colonPos2 - 1);
     if (colonPos1 == std::string::npos) {
         fileName = fileInfo;
         return;
     }
-    line = std::atoi(fileInfo.substr(colonPos1 + 1, colonPos2 - colonPos1 - 1).c_str());
+    (void)ParseJsPosValue(fileInfo.substr(colonPos1 + 1, colonPos2 - colonPos1 - 1), line);
     fileName = fileInfo.substr(0, colonPos1);
 }
 

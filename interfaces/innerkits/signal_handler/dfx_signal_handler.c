@@ -50,7 +50,6 @@
 #include "dfx_dumprequest.h"
 #include "dfx_lite_dump_request.h"
 #include "dfx_log.h"
-#include "dfx_signalhandler_exception.h"
 #ifndef is_ohos_lite
 #include "faultlog_client.h"
 #include "hilog_snapshot/log_snapshot.h"
@@ -197,19 +196,8 @@ static void FillLastFatalMessageLocked(int32_t signo)
     }
 
     if (lastFatalMessage != NULL && strcmp(lastFatalMessage, "LOG_EXPIRED") == 0) {
-        DFXLOGW("LastFatalMessage expired.");
-        struct CrashDumpException exception;
-        (void)memset_s(&exception, sizeof(struct CrashDumpException), 0, sizeof(struct CrashDumpException));
-        exception.pid = g_request.pid;
-        exception.uid = (int32_t)(g_request.uid);
-        exception.error = CRASH_LOG_EFATALMSG;
-        exception.time = (int64_t)(GetTimeMilliseconds());
-        if (strncpy_s(exception.message, sizeof(exception.message), GetCrashDescription(CRASH_LOG_EFATALMSG),
-            sizeof(exception.message) - 1) != 0) {
-            DFXLOGE("strcpy exception message fail");
-            return;
-        }
-        ReportException(&exception);
+        g_request.msg.type = MESSAGE_FATAL_EXPIRED;
+        g_request.msg.addr = 0;
         return;
     }
 

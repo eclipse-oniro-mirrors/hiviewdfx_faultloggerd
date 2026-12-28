@@ -39,8 +39,7 @@ namespace {
 constexpr const char* JIT_DEBUG_DESCRIPTOR = "__jit_debug_descriptor";
 constexpr size_t DESCRIPTOR_SIZE_V1 = 24;
 constexpr size_t DESCRIPTOR_SIZE_V2 = 56;
-constexpr size_t MAX_JIT_WALK_ENTRIES = 1024 * 1024;
-constexpr size_t MAX_JIT_VISITED_ENTRIES = 8192;
+constexpr size_t MAX_JIT_WALK_ENTRIES = 16384;
 constexpr size_t CODE_ENTRY_SIZE_V1 = offsetof(JitCodeEntry, timestamp);
 constexpr size_t CODE_ENTRY_SIZE_V2 = sizeof(JitCodeEntry);
 
@@ -370,7 +369,12 @@ bool DfxJitDebug::TrySetJitRangeFromTextSection(const std::shared_ptr<DfxElf>& e
     ShdrInfo textShdr;
     if (elf->GetSectionInfo(textShdr, ".text") && textShdr.size != 0) {
         uint64_t runtimeStart = textShdr.addr;
-        uint64_t runtimeEnd = runtimeStart + textShdr.size;
+        uint64_t runtimeEnd = 0;
+        if (__builtin_add_overflow(runtimeStart, textShdr.size, &runtimeEnd)) {
+            DFXLOGE("JIT .text section range overflow, addr: 0x%{private}" PRIx64 ", size: %{public}" PRIu64,
+                runtimeStart, textShdr.size);
+            return false;
+        }
         elf->SetRuntimeRange(runtimeStart, runtimeEnd);
         elf->SetLoadBase(0);
         return true;
@@ -385,8 +389,12 @@ bool DfxJitDebug::TrySetJitRangeFromSymbols(const std::shared_ptr<DfxElf>& elf)
     uint64_t maxAddr = 0;
     for (const auto& sym : symbols) {
         if (sym.value != 0 && sym.size != 0) {
+            uint64_t symEnd = 0;
+            if (__builtin_add_overflow(sym.value, sym.size, &symEnd)) {
+                continue;
+            }
             minAddr = std::min(minAddr, sym.value);
-            maxAddr = std::max(maxAddr, sym.value + sym.size);
+            maxAddr = std::max(maxAddr, symEnd);
         }
     }
     if (minAddr != static_cast<uint64_t>(-1) && maxAddr != 0) {
@@ -408,8 +416,13 @@ void DfxJitDebug::SetJitRangeFromPtLoads(const std::shared_ptr<DfxElf>& elf)
         if (entry.second.tableSize == 0) {
             continue;
         }
+        uint64_t segEnd = 0;
+        if (__builtin_add_overflow(entry.second.tableVaddr,
+            static_cast<uint64_t>(entry.second.tableSize), &segEnd)) {
+            continue;
+        }
         ptStart = std::min(ptStart, entry.second.tableVaddr);
-        ptEnd = std::max(ptEnd, entry.second.tableVaddr + entry.second.tableSize);
+        ptEnd = std::max(ptEnd, segEnd);
     }
     elf->SetLoadBase(0);
     if (ptStart != static_cast<uint64_t>(-1) && ptEnd != 0) {
@@ -450,8 +463,7 @@ bool DfxJitDebug::ReadNewEntries(std::map<JitUID, std::shared_ptr<DfxElf>>* entr
             DFXLOGU("ReadNewEntries: entry budget %{public}zu exhausted", MAX_JIT_WALK_ENTRIES);
             return false;
         }
-        if (visited.size() < MAX_JIT_VISITED_ENTRIES &&
-            !visited.insert(StripAddressTag(uid.address)).second) {
+        if (!visited.insert(StripAddressTag(uid.address)).second) {
             return false;
         }
         if (entries->find(uid) != entries->end()) {

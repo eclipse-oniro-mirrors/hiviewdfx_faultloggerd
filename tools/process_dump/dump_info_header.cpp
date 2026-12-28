@@ -219,7 +219,10 @@ std::string DumpInfoHeader::GetCrashLogConfigInfo(const ProcessDumpRequest& requ
 std::string DumpInfoHeader::GetLastFatalMsg(const DfxProcess& process, const ProcessDumpRequest& request)
 {
     std::string lastFatalMsg = "";
-    if ((request.msg.type == MESSAGE_FATAL || request.msg.type == MESSAGE_CALLBACK) &&
+    if (request.msg.type == MESSAGE_FATAL_EXPIRED) {
+        DFXLOGW("LastFatalMessage expired.");
+        ReportCrashException(CrashExceptionCode::CRASH_LOG_EFATALMSG);
+    } else if ((request.msg.type == MESSAGE_FATAL || request.msg.type == MESSAGE_CALLBACK) &&
          request.msg.addr != 0) {
         size_t len = request.msg.type == MESSAGE_FATAL ? MAX_FATAL_MSG_SIZE : MAX_CALLBACK_MSG_SIZE;
         lastFatalMsg += DumpUtils::ReadStringByPtrace(process.GetVmPid(), request.msg.addr, len);
