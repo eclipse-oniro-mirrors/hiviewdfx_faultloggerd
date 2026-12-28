@@ -87,22 +87,24 @@ NO_SANITIZE int DfxAccessorsLocal::AccessMem(uintptr_t addr, uintptr_t *val, voi
         return UNW_ERROR_INVALID_MEMORY;
     }
     UnwindContext* ctx = reinterpret_cast<UnwindContext *>(arg);
-    if (ctx == nullptr || ctx->stackCheck == false) {
+    if (ctx != nullptr && ctx->stackCheck == false) {
         *val = *reinterpret_cast<uintptr_t *>(addr);
         return UNW_ERROR_NONE;
     }
-    if (UNLIKELY(ctx->stackTop < ctx->stackBottom)) {
-        DFXLOGU("Failed to access addr, the stackTop smaller than stackBottom");
-        return UNW_ERROR_INVALID_MEMORY;
-    }
-    uintptr_t result;
-    if (__builtin_add_overflow(addr, sizeof(uintptr_t), &result)) {
-        DFXLOGU("Failed to access addr, the addr is invalid");
-        return UNW_ERROR_INVALID_MEMORY;
-    }
-    if ((addr >= ctx->stackBottom) && (result < ctx->stackTop)) {
-        *val = *reinterpret_cast<uintptr_t *>(addr);
-        return UNW_ERROR_NONE;
+    if (ctx != nullptr) {
+        if (UNLIKELY(ctx->stackTop < ctx->stackBottom)) {
+            DFXLOGU("Failed to access addr, the stackTop smaller than stackBottom");
+            return UNW_ERROR_INVALID_MEMORY;
+        }
+        uintptr_t result;
+        if (__builtin_add_overflow(addr, sizeof(uintptr_t), &result)) {
+            DFXLOGU("Failed to access addr, the addr is invalid");
+            return UNW_ERROR_INVALID_MEMORY;
+        }
+        if ((addr >= ctx->stackBottom) && (result < ctx->stackTop)) {
+            *val = *reinterpret_cast<uintptr_t *>(addr);
+            return UNW_ERROR_NONE;
+        }
     }
     if (!CreatePipe()) {
         DFXLOGU("Failed to access addr, the pipe create fail, errno:%{public}d", errno);

@@ -468,6 +468,7 @@ HWTEST_F(DfxMemoryTest, DfxMemoryTest013, TestSize.Level2)
     ctx.regs = DfxRegs::CreateFromRegs(UnwindMode::DWARF_UNWIND, regs, sizeof(regs) / sizeof(regs[0]));
     memory->SetCtx(&ctx);
     EXPECT_FALSE(memory->ReadReg(-1, &val));
+    EXPECT_FALSE(memory->ReadReg(0, nullptr));
 
     uint8_t values[] = {0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8};
     uintptr_t addr = reinterpret_cast<uintptr_t>(&values[0]);
@@ -606,6 +607,31 @@ HWTEST_F(DfxMemoryTest, DfxMemoryTest018, TestSize.Level2)
     int ret = acc1.GetMapByPc(0, map, nullptr);
     ASSERT_EQ(ret, -1);
     GTEST_LOG_(INFO) << "DfxMemoryTest018: end.";
+}
+
+/**
+ * @tc.name: DfxMemoryTest019
+ * @tc.desc: test empty-context local reads reject invalid memory and failed indirect reads return zero
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxMemoryTest, DfxMemoryTest019, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxMemoryTest019: start.";
+    auto memory = std::make_shared<DfxMemory>(UNWIND_TYPE_LOCAL);
+    uintptr_t invalidAddr = 1;
+    uintptr_t value = 0x1234;
+    EXPECT_FALSE(memory->Read(invalidAddr, &value, sizeof(value), false));
+
+    uintptr_t target = 0x5678;
+    uintptr_t pointer = reinterpret_cast<uintptr_t>(&target);
+    uint8_t indirectEncoding = static_cast<uint8_t>(DW_EH_PE_udata8 | DW_EH_PE_indirect);
+    uintptr_t encodedAddr = reinterpret_cast<uintptr_t>(&pointer);
+    EXPECT_EQ(memory->ReadEncodedValue(encodedAddr, indirectEncoding), target);
+
+    uintptr_t badPointer = invalidAddr;
+    encodedAddr = reinterpret_cast<uintptr_t>(&badPointer);
+    EXPECT_EQ(memory->ReadEncodedValue(encodedAddr, indirectEncoding), 0U);
+    GTEST_LOG_(INFO) << "DfxMemoryTest019: end.";
 }
 }
 } // namespace HiviewDFX
