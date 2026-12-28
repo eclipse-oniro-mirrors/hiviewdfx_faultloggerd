@@ -789,6 +789,23 @@ HWTEST_F(MapsTest, ContainerMapsCreateTest001, TestSize.Level2)
     waitpid(child, &status, 0);
     GTEST_LOG_(INFO) << "ContainerMapsCreateTest001: end.";
 }
+
+/**
+ * @tc.name: DfxMapValueCompareTest001
+ * @tc.desc: test DfxMap ValueLessThen and ValueLessEqual
+ * @tc.type: FUNC
+ */
+HWTEST_F(MapsTest, DfxMapValueCompareTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxMapValueCompareTest001: start.";
+    DfxMap map(0x1000, 0x2000, 0, "r-xp", "libtest.so");
+    EXPECT_TRUE(DfxMap::ValueLessThen(0x0fff, map));
+    EXPECT_FALSE(DfxMap::ValueLessThen(0x1000, map));
+    EXPECT_FALSE(DfxMap::ValueLessThen(0x1001, map));
+    EXPECT_TRUE(DfxMap::ValueLessEqual(0x1000, map));
+    EXPECT_FALSE(DfxMap::ValueLessEqual(0x1001, map));
+    GTEST_LOG_(INFO) << "DfxMapValueCompareTest001: end.";
+}
 }
 } // namespace HiviewDFX
 } // namespace OHOS
