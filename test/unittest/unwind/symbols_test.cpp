@@ -246,6 +246,77 @@ HWTEST_F(DfxSymbolsTest, DfxDemangleTest005, TestSize.Level2)
     EXPECT_EQ(res, nullptr);
     GTEST_LOG_(INFO) << "DfxDemangleTest005: end.";
 }
+
+/**
+ * @tc.name: DfxSymbolMatchFlagTest001
+ * @tc.desc: test DfxSymbol SetMatchFlag and HasMatched
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxSymbolsTest, DfxSymbolMatchFlagTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxSymbolMatchFlagTest001: start.";
+    DfxSymbol symbol(0x1000, 0x100, "func", "func()", "libtest.so");
+    EXPECT_FALSE(symbol.HasMatched());
+    symbol.SetMatchFlag();
+    EXPECT_TRUE(symbol.HasMatched());
+    GTEST_LOG_(INFO) << "DfxSymbolMatchFlagTest001: end.";
+}
+
+/**
+ * @tc.name: DfxSymbolIpVAddressTest001
+ * @tc.desc: test DfxSymbol SetIpVAddress updates fileVaddr and offset
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxSymbolsTest, DfxSymbolIpVAddressTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxSymbolIpVAddressTest001: start.";
+    DfxSymbol symbol(0x1000, 0x100, "func", "func()", "libtest.so");
+    symbol.SetIpVAddress(0x1500);
+    EXPECT_EQ(symbol.fileVaddr_, 0x1500U);
+    EXPECT_EQ(symbol.offset_, 0x500U);
+    GTEST_LOG_(INFO) << "DfxSymbolIpVAddressTest001: end.";
+}
+
+/**
+ * @tc.name: DfxSymbolGetNameTest001
+ * @tc.desc: test DfxSymbol GetName with demangle, name, module and comm fallback
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxSymbolsTest, DfxSymbolGetNameTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxSymbolGetNameTest001: start.";
+    DfxSymbol demangleSymbol(0x1000, 0x100, "mangled", "demangled", "libtest.so");
+    EXPECT_EQ(demangleSymbol.GetName(), "demangled");
+
+    DfxSymbol nameSymbol(0x1000, 0x100, "funcName", "", "libtest.so");
+    EXPECT_EQ(nameSymbol.GetName(), "funcName");
+
+    DfxSymbol moduleSymbol(0x1000, 0x100, "", "", "libtest.so");
+    moduleSymbol.fileVaddr_ = 0x1234;
+    EXPECT_EQ(moduleSymbol.GetName(), "libtest.so+0x1234");
+
+    std::string comm = "testComm";
+    DfxSymbol commSymbol(0x2000, comm);
+    EXPECT_EQ(commSymbol.GetName(), "testComm@0x2000");
+    GTEST_LOG_(INFO) << "DfxSymbolGetNameTest001: end.";
+}
+
+/**
+ * @tc.name: DfxSymbolValueCompareTest001
+ * @tc.desc: test DfxSymbol ValueLessThen and ValueLessEqual
+ * @tc.type: FUNC
+ */
+HWTEST_F(DfxSymbolsTest, DfxSymbolValueCompareTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "DfxSymbolValueCompareTest001: start.";
+    DfxSymbol symbol(0x1000, 0x100, "func", "func()", "libtest.so");
+    EXPECT_TRUE(DfxSymbol::ValueLessThen(0x0fff, symbol));
+    EXPECT_FALSE(DfxSymbol::ValueLessThen(0x1000, symbol));
+    EXPECT_FALSE(DfxSymbol::ValueLessThen(0x1001, symbol));
+    EXPECT_TRUE(DfxSymbol::ValueLessEqual(0x1000, symbol));
+    EXPECT_FALSE(DfxSymbol::ValueLessEqual(0x1001, symbol));
+    GTEST_LOG_(INFO) << "DfxSymbolValueCompareTest001: end.";
+}
 } // namespace HiviewDFX
 } // namespace OHOS
 
