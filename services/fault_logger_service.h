@@ -57,7 +57,7 @@ public:
     int32_t OnRequest(const std::string& socketName, int32_t connectionFd,
                       const FaultLoggerdRequest& requestData) override;
 private:
-    static bool Filter(const std::string& socketName, const struct ucred& creds,
+    static bool Filter(const std::string& socketName, int32_t connectionFd, const struct ucred& creds,
         const FaultLoggerdRequest& requestData);
 };
 
@@ -169,7 +169,8 @@ public:
     int32_t OnRequest(const std::string& socketName, int32_t connectionFd,
                       const PipFdRequestData& requestData) override;
 private:
-    static bool Filter(const std::string& socketName, const struct ucred& creds, const PipFdRequestData& requestData);
+    static bool Filter(const std::string& socketName, int32_t connectionFd, const struct ucred& creds,
+        const PipFdRequestData& requestData);
 };
 
 class BinderPidsDumpService : public FaultLoggerService<BinderPidsDumpRequestData> {
@@ -178,6 +179,8 @@ public:
                       const BinderPidsDumpRequestData& requestData) override;
 
 private:
+    static bool Filter(const std::string& socketName, int32_t connectionFd,
+        const BinderPidsDumpRequestData& requestData);
     std::set<pid_t> SendSignalToBinderPid(const BinderPidsDumpRequestData& requestData);
 
     class TempFileListener : public EpollListener {
@@ -204,6 +207,8 @@ class ProcStatusInfoService : public FaultLoggerService<ProcStatusInfoRequestDat
 public:
     int32_t OnRequest(const std::string& socketName, int32_t connectionFd,
                       const ProcStatusInfoRequestData& requestData) override;
+private:
+    static bool Filter(const std::string& socketName, int32_t connectionFd);
 };
 #endif
 }

@@ -37,6 +37,7 @@ public:
     static void WaitForFork(pid_t pid, pid_t& childPid);
     static void NotifyOperateResult(ProcessDumpRequest& request, int result);
     static bool IsSelinuxPermissive(void);
+    static bool IsFaultLoggerdUid();
     static std::string GetBuildInfo();
     static bool IsSigsegvMemFault(const siginfo_t& siginfo);
     static bool AppendNullDerefHint(std::string& reason, uint64_t addr);

@@ -20,6 +20,8 @@
 #include <cinttypes>
 #include <securec.h>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "dfx_define.h"
 #include "dfx_dump_request.h"
@@ -31,6 +33,7 @@
 #include "lperf_event_record.h"
 #include "lperf_events.h"
 #include "lperf_record.h"
+#include "proc_util.h"
 
 namespace OHOS {
 namespace HiviewDFX {
@@ -119,6 +122,42 @@ int32_t LitePerfDumper::ReadLperfAndCheck(LitePerfParam& lperf, int requestFd)
     ssize_t readCount = OHOS_TEMP_FAILURE_RETRY(read(requestFd, &lperf, sizeof(LitePerfParam)));
     if (readCount != static_cast<long>(sizeof(LitePerfParam))) {
         DFXLOGE("Failed to read LitePerfParam(%{public}d), readCount(%{public}zd).", errno, readCount);
+        return -1;
+    }
+    if (lperf.pid <= 0) {
+        DFXLOGE("Invalid liteperf request pid(%{public}d).", lperf.pid);
+        return -1;
+    }
+    uid_t currentUid = getuid();
+    long targetUid = -1;
+    uint64_t sigBlk = 0;
+    if (!GetUidAndSigBlk(lperf.pid, targetUid, sigBlk)) {
+        DFXLOGE("Failed to get uid of liteperf target pid(%{public}d).", lperf.pid);
+        return -1;
+    }
+    if (targetUid < 0 || targetUid != static_cast<long>(currentUid)) {
+        DFXLOGE("Liteperf target uid(%{public}ld) mismatch processdump uid(%{public}u), pid(%{public}d).",
+            targetUid, static_cast<uint32_t>(currentUid), lperf.pid);
+        return -1;
+    }
+    bool hasValidTid = false;
+    for (int i = 0; i < MAX_SAMPLE_TIDS; ++i) {
+        int tid = lperf.tids[i];
+        if (tid <= 0) {
+            continue;
+        }
+        std::string taskPath = "/proc/" + std::to_string(lperf.pid) + "/task/" + std::to_string(tid);
+        struct stat taskStat = {};
+        if (stat(taskPath.c_str(), &taskStat) != 0 || !S_ISDIR(taskStat.st_mode)) {
+            DFXLOGW("Liteperf target tid(%{public}d) does not belong to pid(%{public}d), remove it.",
+                tid, lperf.pid);
+            lperf.tids[i] = 0;
+            continue;
+        }
+        hasValidTid = true;
+    }
+    if (!hasValidTid) {
+        DFXLOGE("Liteperf request has no valid tid.");
         return -1;
     }
     return 0;

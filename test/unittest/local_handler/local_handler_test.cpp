@@ -37,7 +37,6 @@
 #define MALLOC_TEST_SMALL_SIZE 16
 #define MALLOC_TEST_BIG_SIZE 2000
 #define MILLISEC_PER_SECOND  1000
-#define FAULTLOGGERD_UID 1202
 
 using namespace testing;
 using namespace testing::ext;
@@ -92,6 +91,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest001, TestSize.Level0)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
     } else {
@@ -117,6 +117,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest002, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
     } else {
@@ -142,6 +143,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest003, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
     } else {
@@ -167,6 +169,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest004, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
     } else {
@@ -192,6 +195,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest005, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
         raise(SIGSEGV);
@@ -217,6 +221,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest006, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         siginfo_t siginfo {
             .si_signo = SIGSEGV
         };
@@ -241,6 +246,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest007, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         siginfo_t siginfo {
             .si_signo = SIGSEGV
         };
@@ -264,6 +270,7 @@ HWTEST_F(LocalHandlerTest, LocalHandlerTest007, TestSize.Level2)
 HWTEST_F(LocalHandlerTest, LocalHandlerTest008, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "LocalHandlerTest008: start.";
+    ScopedFaultLoggerdUid scopedUid;
     struct ProcessDumpRequest request;
     (void)memset_s(&request, sizeof(request), 0, sizeof(request));
     request.type = DUMP_TYPE_CPP_CRASH;
@@ -428,6 +435,7 @@ HWTEST_F(LocalHandlerTest, DfxAllocatorTest005, TestSize.Level2)
     if (pid < 0) {
         GTEST_LOG_(ERROR) << "Failed to fork new test process.";
     } else if (pid == 0) {
+        ScopedFaultLoggerdUid scopedUid;
         DFX_InstallLocalSignalHandler();
         sleep(1);
         // alloc a buffer

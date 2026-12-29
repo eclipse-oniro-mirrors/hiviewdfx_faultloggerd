@@ -15,10 +15,12 @@
 
 #include "fault_common_util.h"
 
+#include <cstring>
 #include <fstream>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
+#include <unistd.h>
 #include "dfx_define.h"
 #include "dfx_log.h"
 #include "dfx_trace.h"
@@ -40,6 +42,38 @@ bool GetUcredByPeerCred(struct ucred& rcred, int32_t connectionFd)
     socklen_t credSize = sizeof(rcred);
     if (getsockopt(connectionFd, SOL_SOCKET, SO_PEERCRED, &rcred, &credSize) != 0) {
         DFXLOGE("%{public}s :: Failed to GetCredential, errno: %{public}d", FAULTLOGGERD_SERVICE_TAG, errno);
+        return false;
+    }
+    return true;
+}
+
+bool CheckCrashSocketCredential(const struct ucred& creds, int32_t connectionFd)
+{
+    if (creds.uid == getuid()) {
+        return true;
+    }
+    constexpr size_t maxContextLen = 256;
+    char context[maxContextLen] = {0};
+    socklen_t contextLen = static_cast<socklen_t>(sizeof(context) - 1);
+    if (getsockopt(connectionFd, SOL_SOCKET, SO_PEERSEC, context, &contextLen) != 0) {
+        DFXLOGW("%{public}s :: failed to get peer security context, errno: %{public}d.",
+            FAULTLOGGERD_SERVICE_TAG, errno);
+        return false;
+    }
+    if (contextLen >= static_cast<socklen_t>(sizeof(context))) {
+        contextLen = static_cast<socklen_t>(sizeof(context) - 1);
+    }
+    context[contextLen] = '\0';
+    const char* userEnd = strchr(context, ':');
+    const char* roleEnd = userEnd ? strchr(userEnd + 1, ':') : nullptr;
+    const char* domainEnd = roleEnd ? strchr(roleEnd + 1, ':') : nullptr;
+    constexpr const char* processdumpDomain = "processdump";
+    const size_t processdumpDomainLen = strlen(processdumpDomain);
+    if (domainEnd == nullptr ||
+        static_cast<size_t>(domainEnd - (roleEnd + 1)) != processdumpDomainLen ||
+        strncmp(roleEnd + 1, processdumpDomain, processdumpDomainLen) != 0) {
+        DFXLOGW("%{public}s :: reject peer security context: %{public}s, pid:%{public}d, uid:%{public}u.",
+            FAULTLOGGERD_SERVICE_TAG, context, creds.pid, creds.uid);
         return false;
     }
     return true;

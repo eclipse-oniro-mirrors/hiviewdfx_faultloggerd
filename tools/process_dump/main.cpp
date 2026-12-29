@@ -24,6 +24,7 @@
 #include "dfx_define.h"
 #include "dfx_log.h"
 #include "dfx_util.h"
+#include "dump_utils.h"
 #ifndef DFX_UPDATER_PROCESSDUMP
 #include "lite_perf_dumper.h"
 #include "lite_process_dumper.h"
@@ -113,6 +114,10 @@ static bool ParseParameters(int argc, char *argv[])
         if (argc < 3) { // 3 : contain type pid
             return false;
         }
+        if (!OHOS::HiviewDFX::DumpUtils::IsFaultLoggerdUid()) {
+            DFXLOGE("invalid uid: %{public}u", static_cast<uint32_t>(getuid()));
+            return false;
+        }
         long pid = 0;
         if (!SafeStrtol(argv[2], &pid, DECIMAL_BASE)) { // 2 : the index of pid
             return false;
@@ -128,6 +133,10 @@ static bool ParseParameters(int argc, char *argv[])
         return true;
     }
     if (!strcmp("-minidump", argv[DUMP_ARG_ONE])) {
+        if (!OHOS::HiviewDFX::DumpUtils::IsFaultLoggerdUid()) {
+            DFXLOGE("invalid uid: %{public}u", static_cast<uint32_t>(getuid()));
+            return false;
+        }
         alarm(PROCESSDUMP_TIMEOUT);
         return StartMinidump(argc, argv);
     }

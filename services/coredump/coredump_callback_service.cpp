@@ -20,6 +20,7 @@
 
 namespace OHOS {
 namespace HiviewDFX {
+
 int32_t CoredumpCallbackService::OnRequest(const std::string& socketName, int32_t connectionFd,
     const CoreDumpStatusData& requestData)
 {
@@ -78,8 +79,15 @@ int32_t CoredumpCallbackValidator::ValidateRequest(const std::string& socketName
         return ResponseCode::REQUEST_REJECT;
     }
 
+    struct ucred creds{};
+    if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd) ||
+        !FaultCommonUtil::CheckCrashSocketCredential(creds, connectionFd)) {
+        DFXLOGE("Peer credential check failed, target pid: %{public}d", requestData.pid);
+        return ResponseCode::REQUEST_REJECT;
+    }
+
     if (requestData.coredumpStatus == CoreDumpStatus::CORE_DUMP_START &&
-        !IsReporterWorker(connectionFd, requestData.processDumpPid)) {
+        !IsReporterWorker(creds, requestData.processDumpPid)) {
         DFXLOGE("Reporter is not the declared worker, declared:%{public}d", requestData.processDumpPid);
         return ResponseCode::REQUEST_REJECT;
     }
@@ -98,12 +106,8 @@ bool CoredumpCallbackValidator::IsAuthorizedSocket(const std::string& socketName
     return socketName == SERVER_CRASH_SOCKET_NAME;
 }
 
-bool CoredumpCallbackValidator::IsReporterWorker(int32_t connectionFd, pid_t workerPid)
+bool CoredumpCallbackValidator::IsReporterWorker(const struct ucred& creds, pid_t workerPid)
 {
-    struct ucred creds;
-    if (!FaultCommonUtil::GetUcredByPeerCred(creds, connectionFd)) {
-        return false;
-    }
     return creds.pid == workerPid;
 }
 }

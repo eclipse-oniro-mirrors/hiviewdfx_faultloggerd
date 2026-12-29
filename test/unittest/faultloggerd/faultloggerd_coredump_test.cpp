@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <climits>
 #include <fcntl.h>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -117,6 +118,27 @@ HWTEST_F(FaultloggerdCoredumpTest, GetUcredByPeerCredTest, TestSize.Level2)
 }
 
 /**
+ * @tc.name: CheckCrashSocketCredentialTest001
+ * @tc.desc: CheckCrashSocketCredential allows service uid peer and rejects invalid fd
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultloggerdCoredumpTest, CheckCrashSocketCredentialTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "CheckCrashSocketCredentialTest001: start.";
+    int fds[2] = {-1, -1};
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    struct ucred creds{};
+    ASSERT_TRUE(FaultCommonUtil::GetUcredByPeerCred(creds, fds[0]));
+    EXPECT_TRUE(FaultCommonUtil::CheckCrashSocketCredential(creds, fds[0]));
+    creds.uid = getuid() + 1;
+    EXPECT_FALSE(FaultCommonUtil::CheckCrashSocketCredential(creds, fds[0]));
+    EXPECT_FALSE(FaultCommonUtil::CheckCrashSocketCredential(creds, -1));
+    close(fds[0]);
+    close(fds[1]);
+    GTEST_LOG_(INFO) << "CheckCrashSocketCredentialTest001: end.";
+}
+
+/**
  * @tc.name: HandleProcessDumpPidTest001
  * @tc.desc: HandleProcessDumpPid
  * @tc.type: FUNC
@@ -166,7 +188,7 @@ HWTEST_F(FaultloggerdCoredumpTest, CoredumpCallbackValidatorTest001, TestSize.Le
     int fds[2] = {-1, -1};
     ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
     CoreDumpStatusData data{};
-    data.pid = 123; // 123 : valid target pid
+    data.pid = getpid();
     data.processDumpPid = getpid(); // SO_PEERCRED of the socketpair peer == getpid()
     data.coredumpStatus = CoreDumpStatus::CORE_DUMP_START;
     // A frame on the main socket (reachable by a non-system app) is rejected.
@@ -181,6 +203,26 @@ HWTEST_F(FaultloggerdCoredumpTest, CoredumpCallbackValidatorTest001, TestSize.Le
     close(fds[0]);
     close(fds[1]);
     GTEST_LOG_(INFO) << "CoredumpCallbackValidatorTest001: end.";
+}
+
+/**
+ * @tc.name: CoredumpCallbackValidatorTest002
+ * @tc.desc: ValidateRequest allows service uid peer without checking target uid
+ * @tc.type: FUNC
+ */
+HWTEST_F(FaultloggerdCoredumpTest, CoredumpCallbackValidatorTest002, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "CoredumpCallbackValidatorTest002: start.";
+    int fds[2] = {-1, -1};
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    CoreDumpStatusData data{};
+    data.pid = INT_MAX;
+    data.processDumpPid = getpid();
+    data.coredumpStatus = CoreDumpStatus::CORE_DUMP_START;
+    EXPECT_EQ(CoredumpCallbackValidator::ValidateRequest(SERVER_CRASH_SOCKET_NAME, fds[0], data), 0);
+    close(fds[0]);
+    close(fds[1]);
+    GTEST_LOG_(INFO) << "CoredumpCallbackValidatorTest002: end.";
 }
 
 /**

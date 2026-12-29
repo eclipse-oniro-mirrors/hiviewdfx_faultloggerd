@@ -31,6 +31,7 @@
 #include "dfx_allocator.h"
 #include "dfx_crash_local_handler.h"
 #include "dfx_cutil.h"
+#include "dfx_define.h"
 #include "dfx_log.h"
 
 #ifdef LOG_DOMAIN
@@ -42,8 +43,6 @@
 #undef LOG_TAG
 #define LOG_TAG "DfxSignalLocalHandler"
 #endif
-
-constexpr uint32_t FAULTLOGGERD_UID = 1202;
 
 static CrashFdFunc g_crashFdFn = nullptr;
 static SigAlarmFunc g_sigAlarmCallbackFn = nullptr;

@@ -931,4 +931,23 @@ HWTEST_F(ProcessDumpTest, ProcessDumperCredentialTest001, TestSize.Level0)
     dumper.request_ = backup;
     GTEST_LOG_(INFO) << "ProcessDumperCredentialTest001: end.";
 }
+
+/**
+ * @tc.name: ProcessDumpModeUidTest001
+ * @tc.desc: test minidump and liteprocessdump mode requires faultloggerd uid
+ * @tc.type: FUNC
+ */
+HWTEST_F(ProcessDumpTest, ProcessDumpModeUidTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "ProcessDumpModeUidTest001: start.";
+    const uid_t originalUid = getuid();
+    EXPECT_EQ(DumpUtils::IsFaultLoggerdUid(), originalUid == OHOS::HiviewDFX::FAULTLOGGERD_UID);
+    if (originalUid == 0) {
+        ASSERT_EQ(setresuid(OHOS::HiviewDFX::FAULTLOGGERD_UID, OHOS::HiviewDFX::FAULTLOGGERD_UID, 0), 0);
+        EXPECT_TRUE(DumpUtils::IsFaultLoggerdUid());
+        ASSERT_EQ(setresuid(0, 0, 0), 0);
+        EXPECT_FALSE(DumpUtils::IsFaultLoggerdUid());
+    }
+    GTEST_LOG_(INFO) << "ProcessDumpModeUidTest001: end.";
+}
 }

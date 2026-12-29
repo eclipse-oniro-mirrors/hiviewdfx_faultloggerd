@@ -44,6 +44,7 @@ void WaitForServiceReady(const std::string& serviceName)
 
 void CheckFdRequestFunction(int32_t type, bool isValidFd)
 {
+    ScopedFaultLoggerdUid scopedUid;
     int32_t fd = RequestFileDescriptor(type);
     ASSERT_EQ((fd >= 0), isValidFd);
     if (fd >= 0) {
@@ -120,7 +121,11 @@ HWTEST_F(FaultloggerdModuleTest, FaultloggerdClientFdRquestTest004, TestSize.Lev
     testRequest.type = FaultLoggerType::CPP_CRASH;
     testRequest.pid = getpid();
     testRequest.tid = gettid();
-    int32_t fd = RequestFileDescriptorEx(&testRequest);
+    int32_t fd = -1;
+    {
+        ScopedFaultLoggerdUid scopedUid;
+        fd = RequestFileDescriptorEx(&testRequest);
+    }
     ASSERT_TRUE(fd >= 0);
     if (fd >= 0) {
         close(fd);

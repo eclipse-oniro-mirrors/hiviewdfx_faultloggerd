@@ -19,6 +19,7 @@
 #include <pthread.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #if defined(HAS_LIB_SELINUX)
 #include <selinux/selinux.h>
@@ -313,6 +314,11 @@ bool DumpUtils::IsSelinuxPermissive()
 #else
     return true;
 #endif
+}
+
+bool DumpUtils::IsFaultLoggerdUid()
+{
+    return getuid() == static_cast<uid_t>(FAULTLOGGERD_UID);
 }
 
 std::string DumpUtils::GetBuildInfo()
