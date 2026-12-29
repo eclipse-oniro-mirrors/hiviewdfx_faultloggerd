@@ -15,6 +15,7 @@
 #include "coredump_note_segment_writer.h"
 
 #include <dirent.h>
+#include <algorithm>
 #include <fstream>
 #include <sys/resource.h>
 
@@ -48,7 +49,10 @@ bool NoteSegmentWriter::Write()
     char *noteStart = bw_.GetCurrent();
     InitWriters();
     for (auto& writer: writers_) {
-        writer->Write();
+        if (!writer->Write()) {
+            DFXLOGE("note section writer failed");
+            return false;
+        }
     }
 
     Elf64_Phdr *ptNote = reinterpret_cast<Elf64_Phdr *>(bw_.GetBase() + sizeof(Elf64_Ehdr));
@@ -60,8 +64,7 @@ bool NoteSegmentWriter::Write()
 bool ThreadNoteWriter::Write()
 {
     InitWriters();
-    ThreadNoteWrite(pid_);
-    return true;
+    return ThreadNoteWrite(pid_);
 }
 
 void ThreadNoteWriter::InitWriters()
@@ -73,11 +76,14 @@ void ThreadNoteWriter::InitWriters()
     RegisterThreadWriter(cfg_.threads.armTaggedAddrCtrl, [this](pid_t tid) {return ArmTaggedAddrCtrlWrite();});
 }
 
-void ThreadNoteWriter::ThreadNoteWrite(pid_t tid) const
+bool ThreadNoteWriter::ThreadNoteWrite(pid_t tid) const
 {
     for (auto& noteUnitWrite : writers_) {
-        noteUnitWrite(tid);
+        if (!noteUnitWrite(tid)) {
+            return false;
+        }
     }
+    return true;
 }
 
 bool ThreadNoteWriter::ArmPacMaskWrite(pid_t tid)
@@ -186,7 +192,7 @@ bool ThreadNoteWriter::GetPrStatus(prstatus_t &ntPrstatus, pid_t tid)
     }
     std::string line;
     while (std::getline(file, line)) {
-        if (StartsWith(line, PPID) == 0) {
+        if (StartsWith(line, PPID)) {
             if (sscanf_s(line.c_str() + strlen(PPID), "%d", &ntPrstatus.pr_ppid) != 1) {
                 continue;
             }
@@ -242,8 +248,12 @@ bool ThreadNoteWriter::GetPrReg(prstatus_t &ntPrstatus, pid_t tid)
         if (!coredumpKeyThread_.keyRegs_) {
             return false;
         }
+        // Copy length follows the real source size: regs container is arch/private-layout
+        // dependent and may be smaller than pr_reg (e.g. 32-bit arch), never read out of it.
+        size_t cpySize = std::min(coredumpKeyThread_.keyRegs_->RegsSize() * sizeof(uintptr_t),
+            sizeof(ntPrstatus.pr_reg));
         if (memcpy_s(&(ntPrstatus.pr_reg), sizeof(ntPrstatus.pr_reg), coredumpKeyThread_.keyRegs_->RawData(),
-            sizeof(ntPrstatus.pr_reg)) != 0) {
+            cpySize) != 0) {
             DFXLOGE("Failed to memcpy regs data, errno = %{public}d", errno);
             return false;
         }
@@ -314,7 +324,11 @@ bool MultiThreadNoteWriter::Write()
             pid_t tid = strtol(entry->d_name, nullptr, 10);
             auto tnw  = ThreadNoteWriter(tid, targetTid_, bw_);
             tnw.SetKeyThreadData(coredumpKeyThread_);
-            tnw.Write();
+            if (!tnw.Write()) {
+                DFXLOGE("notes of tid %{public}d failed", tid);
+                closedir(dir);
+                return false;
+            }
         }
     }
     closedir(dir);
@@ -353,12 +367,15 @@ bool NoteUtil::NoteWrite(CoredumpBufferWriter& bw, uint32_t noteType, size_t des
         DFXLOGE("Write note fail, errno:%{public}d", errno);
         return false;
     }
-    constexpr size_t nameSize = 8;
-    if (memcpy_s(bw.GetCurrent(), nameSize, noteName, note.n_namesz) != EOK) {
+    if (memcpy_s(bw.GetCurrent(), bw.GetRemaining(), noteName, note.n_namesz) != EOK) {
         DFXLOGE("memcpy fail, errno:%{public}d", errno);
         return false;
     }
-    bw.Advance(nameSize);
+    constexpr size_t nameSize = 8;
+    if (!bw.Advance(nameSize)) {
+        DFXLOGE("Advance note name fail, errno:%{public}d", errno);
+        return false;
+    }
     return true;
 }
 

@@ -64,6 +64,7 @@ bool DfxHap::ParseHapInfo(pid_t pid, uint64_t pc, std::shared_ptr<DfxMap> map, J
     if (extractorPtr == 0) {
         if (DfxArk::Instance().ArkCreateJsSymbolExtractor(&extractorPtr) < 0) {
             DFXLOGU("Failed to create ark js symbol extractor");
+            return false;
         }
     }
 
@@ -224,7 +225,22 @@ bool DfxHap::ParseHapMemData(const pid_t pid, std::shared_ptr<DfxMap> map)
     }
     DFXLOGU("[%{public}d]: pid: %{public}d", __LINE__, pid);
     abcLoadOffset_ = map->offset;
-    abcDataSize_ = map->end - map->begin;
+    if (map->end <= map->begin) {
+        DFXLOGW("invalid map range: map->end <= map->begin");
+        return false;
+    }
+    abcDataSize_ = static_cast<size_t>(map->end - map->begin); // size_t is 32-bit on arm32, may truncate
+    if (static_cast<uint64_t>(abcDataSize_) != map->end - map->begin) { // truncated value differs from original
+        DFXLOGE("abc mem size truncated, size: %{public}" PRIu64 ", name: %{public}s",
+            map->end - map->begin, map->name.c_str());
+        return false;
+    }
+    constexpr uint64_t maxAbcMemSize = 1024ULL * 1024ULL * 1024ULL; // 1GB upper bound to prevent resource exhaustion
+    if (abcDataSize_ > maxAbcMemSize) {
+        DFXLOGE("abc mem size too large: %{public}" PRId64 ", name: %{public}s",
+            static_cast<int64_t>(map->end - map->begin), map->name.c_str());
+        return false;
+    }
     abcDataPtr_ = std::make_unique<uint8_t[]>(abcDataSize_);
     auto size = ReadProcMemByPid(pid, map->begin, abcDataPtr_.get(), abcDataSize_);
     if (size != abcDataSize_) {

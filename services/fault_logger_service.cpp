@@ -561,14 +561,14 @@ int32_t LitePerfPipeService::OnRequest(const std::string& socketName, int32_t co
 
     int32_t fds[PIPE_NUM_SZ] = {-1};
     if (requestData.pipeType == FaultLoggerPipeType::PIPE_FD_READ) {
+        if (requestData.timeout < 0) {
+            return ResponseCode::ABNORMAL_SERVICE;
+        }
         responseData = CheckPerfLimit(uid, requestData.checkLimit);
         if (responseData != ResponseCode::REQUEST_SUCCESS) {
             return responseData;
         }
         constexpr int maxPerfTimeout = (MAX_STOP_SECONDS + DUMP_LITEPERF_TIMEOUT) / MS_PER_S;
-        if (requestData.timeout < 0) {
-            return ResponseCode::ABNORMAL_SERVICE;
-        }
         int32_t delayTime = std::min(requestData.timeout, maxPerfTimeout);
         auto& pipePair = LitePerfPipePair::CreatePipePair(uid, delayTime);
         fds[PIPE_BUF_INDEX] = pipePair.GetPipeFd(PipeFdUsage::BUFFER_FD, FaultLoggerPipeType::PIPE_FD_READ);

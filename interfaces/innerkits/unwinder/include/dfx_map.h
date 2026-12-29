@@ -122,6 +122,7 @@ public:
 
 private:
     mutable std::shared_ptr<std::mutex> elfMutex_ = std::make_shared<std::mutex>();
+    mutable std::shared_ptr<std::mutex> hapMutex_ = std::make_shared<std::mutex>();
 };
 } // namespace HiviewDFX
 } // namespace OHOS

@@ -102,6 +102,9 @@ std::shared_ptr<MinidumpContext> MinidumpThread::GetContext() const
             lastError_ = context_->GetLastError();
             DFXLOGE("MinidumpThread cannot read context");
             context_.reset();
+            if (!memoryReader_->SeekSet(position)) {
+                DFXLOGW("MinidumpThread failed to restore stream position");
+            }
             return nullptr;
         }
         if (!memoryReader_->SeekSet(position)) {

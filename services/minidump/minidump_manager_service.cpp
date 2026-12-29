@@ -127,6 +127,8 @@ bool MinidumpManagerService::Init()
     auto listener = std::make_unique<PDumpListener>(SmartFd{dup(pFd_.GetFd())});
     if (!EpollManager::GetInstance().AddListener(std::move(listener))) {
         DFXLOGE("failed to add pdump listener to epoll manager");
+        pFd_.Reset();
+        return false;
     }
     return true;
 }

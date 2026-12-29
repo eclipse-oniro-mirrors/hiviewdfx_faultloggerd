@@ -143,7 +143,7 @@ private:
 
     NO_SANITIZE bool ReadUptr(uintptr_t addr, uintptr_t& value)
     {
-        if ((addr < stackBottom_) || (addr + sizeof(uintptr_t) >= stackTop_)) {
+        if ((addr < stackBottom_) || (addr >= stackTop_ - sizeof(uintptr_t))) {
             return false;
         }
         value = *reinterpret_cast<uintptr_t *>(addr);

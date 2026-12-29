@@ -101,7 +101,14 @@ AT_ALWAYS_INLINE bool ScanDec(const char* buff, const size_t buffSize, uint64_t&
             break;
         }
         constexpr uint64_t dec = 10;
-        valp = (valp * dec) + digit;
+        uint64_t next = 0;
+        if (__builtin_mul_overflow(valp, dec, &next) || __builtin_add_overflow(next, digit, &next)) {
+            DFXLOGE("Inode string to uint64 overflow, digits: %{public}u, partial value: %{public}" PRIu64,
+                cnt, valp);
+            valp = 0;
+            return false;
+        }
+        valp = next;
         ++cnt;
         buffOffset++;
     }
@@ -359,6 +366,7 @@ void DfxMap::PermsToProts(const std::string perms, uint32_t& prots, uint32_t& fl
 
 const std::shared_ptr<DfxHap> DfxMap::GetHap()
 {
+    std::lock_guard<std::mutex> lock(*hapMutex_);
     if (hap == nullptr) {
         hap = std::make_shared<DfxHap>();
     }
