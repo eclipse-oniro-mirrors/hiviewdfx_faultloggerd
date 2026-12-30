@@ -37,11 +37,15 @@ if (defined(ohos_lite)) {
 
     external_deps = [ "bounds_checking_function:libsec_shared" ]
 
+    # See the comment on the non-lite branch: keep real ELF TLS (async-signal-safe
+    # access) instead of emutls for the binder caller pid read in the signal handler.
     cflags = [
       "-fPIC",
       "-fno-builtin",
+      "-fno-emulated-tls",
       "-DDFX_NO_PRINT_LOG",
     ]
+    ldflags = [ "-fno-emulated-tls" ]
   }
 } else {
   config("dfx_signal_handler_config") {
@@ -73,7 +77,13 @@ if (defined(ohos_lite)) {
       "safe_reader.c",
       "dfx_lite_dump_request.c",
     ]
-
+    # Keep real (initial-exec) ELF TLS for g_binderCallerPid so the crash signal path
+    # never calls __emutls_get_address (pthread key + malloc, not async-signal-safe).
+    # Both cflags and ldflags are required: with ThinLTO the final TLS codegen happens
+    # at link time, where this flag makes the driver pass -plugin-opt=-emulated-tls=0
+    # to lld. The cflags entry alone has no effect on the linked .so.
+    cflags = [ "-fno-emulated-tls" ]
+    ldflags = [ "-fno-emulated-tls" ]
     deps = [
       "$faultloggerd_common_path/cutil:dfx_cutil",
       "$faultloggerd_frameworks_path/limited:dfx_limited_src",
