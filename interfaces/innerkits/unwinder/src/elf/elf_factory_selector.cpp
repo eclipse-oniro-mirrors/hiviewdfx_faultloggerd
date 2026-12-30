@@ -32,7 +32,7 @@ std::shared_ptr<ElfFactory> ElfFactorySelector::Select(DfxMap& map, pid_t pid)
     if (map.name.find(SANDBOX_FILE_PATH_PREFIX) != std::string::npos && IsHapLikeFile(map.name)) {
         uint64_t curOffset = map.offset;
         uint64_t curSize = map.end - map.begin;
-        if (map.prevMap != nullptr) {
+        if (map.prevMap != nullptr && map.prevMap->offset <= map.offset) {
             map.offset -= map.prevMap->offset;
         }
         elfFactory = std::make_shared<CompressHapElfFactory>(map.name, map.prevMap, curOffset, curSize);
