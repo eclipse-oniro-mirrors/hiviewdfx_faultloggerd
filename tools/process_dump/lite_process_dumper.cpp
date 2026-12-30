@@ -53,6 +53,7 @@
 #include "unwinder.h"
 #include "unwinder_config.h"
 #include "cppcrash_info_collector.h"
+#include "crash_exception.h"
 
 #undef LOG_DOMAIN
 #undef LOG_TAG
@@ -480,6 +481,12 @@ bool LiteProcessDumper::Dump(int pid)
 {
     if (!ReadPipeData(pid)) {
         return false;
+    }
+    if (request_.type == ProcessDumpType::DUMP_TYPE_CPP_CRASH &&
+        request_.msg.type == MESSAGE_FATAL_EXPIRED) {
+        DFXLOGW("LastFatalMessage expired.");
+        ReportCrashException(std::string(request_.processName), request_.pid, request_.uid,
+            CrashExceptionCode::CRASH_LOG_EFATALMSG);
     }
     if (!DfxBufferWriter::GetInstance().InitBufferWriter(request_)) {
         DFXLOGE("Failed to init buffer writer.");

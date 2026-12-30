@@ -40,6 +40,7 @@ namespace {
 namespace {
 constexpr size_t XZ_BLOCK_BUF_INIT_SIZE = 4096;
 constexpr size_t XZ_BUF_GROW_FACTOR = 2;
+constexpr size_t XZ_MAX_BLOCK_OUTPUT = 256 * 1024 * 1024; // 256 MiB hard cap per xz block
 constexpr size_t XZ_MIN_UNIFORM_BLOCK_COUNT = 2; // need >= 2 equal-size blocks to prove uniformity
 constexpr size_t XZ_BISECT_DIVISOR = 2;
 
@@ -51,6 +52,18 @@ void* XzAlloc(ISzAllocPtr, size_t size)
 void XzFree(ISzAllocPtr, void *address)
 {
     free(address);
+}
+
+bool GrowXzOutputBuffer(std::vector<uint8_t> &out, size_t dstOff, size_t &dstRemain)
+{
+    if (out.size() >= XZ_MAX_BLOCK_OUTPUT) {
+        DFXLOGE("Block output exceeds max size: %{public}zu", XZ_MAX_BLOCK_OUTPUT);
+        return false;
+    }
+    size_t newSize = out.empty() ? XZ_BLOCK_BUF_INIT_SIZE : out.size() * XZ_BUF_GROW_FACTOR;
+    out.resize(newSize > XZ_MAX_BLOCK_OUTPUT ? XZ_MAX_BLOCK_OUTPUT : newSize);
+    dstRemain = out.size() - dstOff;
+    return true;
 }
 
 // Decode one xz block starting at src[*srcOff] into out (grown on demand); *srcOff
@@ -88,9 +101,8 @@ bool DecodeXzBlock(const uint8_t *src, size_t srcLen, size_t &srcOff,
             break;
         }
         size_t dstRemain = out.size() - dstOff;
-        if (dstRemain == 0) {
-            out.resize(out.empty() ? XZ_BLOCK_BUF_INIT_SIZE : out.size() * XZ_BUF_GROW_FACTOR);
-            dstRemain = out.size() - dstOff;
+        if (dstRemain == 0 && !GrowXzOutputBuffer(out, dstOff, dstRemain)) {
+            break;
         }
         size_t prevSrcOff = srcOff;
         size_t prevDstOff = dstOff;

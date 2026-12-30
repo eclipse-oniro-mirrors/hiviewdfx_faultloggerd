@@ -514,11 +514,12 @@ NO_SANITIZE bool CreateMemoryBlock(const int fd, const RegInfo info, int regIdx)
     (void)memset_s(p, mmapSize, -1, mmapSize);
 
     CopyReadableBufSafe((uintptr_t)mptr, mmapSize, targetAddr, mmapSize);
-    if (!LoopWritePipe(fd, mptr, mmapSize)) {
+    bool ret = LoopWritePipe(fd, mptr, mmapSize);
+    if (!ret) {
         DFXLOGE("failed to write memory block buf %{public}d", errno);
     }
     munmap(mptr, mmapSize);
-    return true;
+    return ret;
 }
 
 bool CollectMemoryNearRegisters(int fd, ucontext_t *context)
@@ -533,23 +534,35 @@ bool CollectMemoryNearRegisters(int fd, ucontext_t *context)
     int lrIndex = 30;
     for (uint16_t i = 0; i < lrIndex; i++) {
         RegInfo info = {i, false, context->uc_mcontext.regs[i] & pacMaskDefault};
-        CreateMemoryBlock(fd, info, i);
+        if (!CreateMemoryBlock(fd, info, i)) {
+            DFXLOGE("failed to create memory block for reg %{public}d", i);
+            return false;
+        }
     }
 
     RegInfo info = {lrIndex, true, context->uc_mcontext.regs[lrIndex] & pacMaskDefault};
-    CreateMemoryBlock(fd, info, lrIndex);
+    if (!CreateMemoryBlock(fd, info, lrIndex)) {
+        DFXLOGE("failed to create memory block for reg %{public}d", lrIndex);
+        return false;
+    }
 
     int spIndex = 31;
     info.regIndex = spIndex;
     info.isPcLr = false;
     info.regAddr = (context->uc_mcontext.sp & pacMaskDefault);
-    CreateMemoryBlock(fd, info, spIndex);
+    if (!CreateMemoryBlock(fd, info, spIndex)) {
+        DFXLOGE("failed to create memory block for reg %{public}d", spIndex);
+        return false;
+    }
 
     int pcIndex = 32;
     info.regIndex = pcIndex;
     info.isPcLr = true;
     info.regAddr = (context->uc_mcontext.pc & pacMaskDefault);
-    CreateMemoryBlock(fd, info, pcIndex);
+    if (!CreateMemoryBlock(fd, info, pcIndex)) {
+        DFXLOGE("failed to create memory block for reg %{public}d", pcIndex);
+        return false;
+    }
 #endif
     char end[50] = "end trans register";
     if (!LoopWritePipe(fd, end, sizeof(end))) {
@@ -753,11 +766,15 @@ void WriteFileItems(int pipeWriteFd, DIR *dir, const char * path, const uint64_t
             }
             uint64_t tag = fdsanOwners[fd];
             const char* type = fdsan_get_tag_type(tag);
+            if (type == NULL) {
+                type = "unspecified";
+            }
             uint64_t val = fdsan_get_tag_value(tag);
             char output[512]; // 512 : output
             ret = snprintf_s(output, sizeof(output), sizeof(output) - 1, "%d->%s %s %lu\n", fd, target, type, val);
             if (ret < 0) {
                 DFXLOGE("CollectOpenFiles :: snprintf_s failed, ret(%{public}d)", ret);
+                continue;
             }
             if (!LoopWritePipe(pipeWriteFd, output, strlen(output))) {
                 DFXLOGE("CollectOpenFiles :: LoopWritePipe failed");

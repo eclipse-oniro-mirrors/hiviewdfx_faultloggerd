@@ -599,7 +599,13 @@ bool ElfParser::ParseFuncSymbolByAddr(uint64_t addr, ElfSymbol& elfSymbol)
         if (shdr.entSize == 0 || shdr.size > MmapSize()) {
             continue;
         }
-        uint32_t count = static_cast<uint32_t>(shdr.size / shdr.entSize);
+        uint64_t symCount = shdr.size / shdr.entSize;
+        constexpr uint32_t maxSymbolCount = 1024 * 1024; // 1M symbols upper bound
+        if (symCount > maxSymbolCount) {
+            DFXLOGE("Symbol count too large: %{public}" PRIu64, symCount);
+            continue;
+        }
+        uint32_t count = static_cast<uint32_t>(symCount);
         for (uint32_t idx = 0; idx < count; ++idx) {
             SymType sym;
             if (!ReadSymType(shdr, idx, sym)) {

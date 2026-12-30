@@ -53,6 +53,7 @@ typedef enum {
     MESSAGE_NONE = 0,
     MESSAGE_FATAL, // Need to write LastFatalMessage
     MESSAGE_CALLBACK, // call back memssage
+    MESSAGE_FATAL_EXPIRED, // LastFatalMessage expired
 } MessageType;
 
 typedef struct {

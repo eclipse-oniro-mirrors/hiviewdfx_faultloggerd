@@ -286,7 +286,9 @@ ChunkIndex MiniDebugInfoFactory::BuildChunkIndex(const uint8_t *src, size_t srcL
         uint64_t paddedSize = unpaddedSize + ((4 - (unpaddedSize & 3)) & 3);
         // A zero-size record would stall the resident-window walk; a record past the
         // stream end means a corrupted index.
-        if (unpaddedSize == 0 || unpackSize == 0 || paddedSize > srcLen - packOff) {
+        constexpr uint64_t maxBlockUnpackSize = 256 * 1024 * 1024; // 256 MiB per block upper bound
+        if (unpaddedSize == 0 || unpackSize == 0 || unpackSize > maxBlockUnpackSize ||
+            paddedSize > srcLen - packOff) {
             DFXLOGE("Invalid xz index record %{public}" PRIu64, i);
             return ChunkIndex{};
         }
