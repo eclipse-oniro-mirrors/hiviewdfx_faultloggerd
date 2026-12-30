@@ -157,7 +157,7 @@ HWTEST_F(DfxCoreDumpWriterTest, SectionHeaderTableWriter001, TestSize.Level2)
 HWTEST_F(DfxCoreDumpWriterTest, NoteSegmentWriter001, TestSize.Level2)
 {
     GTEST_LOG_(INFO) << "NoteSegmentWriter001: start.";
-    constexpr size_t bufferSize = 4096;
+    constexpr size_t bufferSize = 1024 * 1024;
     std::vector<char> buffer(bufferSize, 0);
 
     auto bw = std::make_unique<OHOS::HiviewDFX::CoredumpBufferWriter>(buffer.data(), buffer.size());
