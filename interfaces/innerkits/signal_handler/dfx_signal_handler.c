@@ -96,8 +96,14 @@ static const int SIGNAL_HANDLER_MUTEX_TIMEOUT_SEC = PROCESSDUMP_TIMEOUT;
 static pthread_key_t g_crashObjKey;
 static uint64_t g_crashLogConfig = 0;
 static bool g_crashObjInit = false;
-static pthread_key_t g_binderInfoKey;
-static bool g_binderInfoInit = false;
+// Real (initial-exec) TLS keeps the crash signal path async-signal-safe: access is a
+// lock-free, allocation-free thread-pointer-relative load (a leaf __aeabi_read_tp stub
+// on ARM32), unlike __emutls_get_address (pthread key + malloc) or pthread_getspecific().
+// This requires "-fno-emulated-tls" in BOTH cflags and ldflags of BUILD.gn: the OHOS
+// clang defaults to emulated TLS, and with ThinLTO the final TLS codegen happens at link
+// time. It also relies on musl ldso preloading this library at process startup, which
+// puts its TLS into the initial static TLS image. Do not dlopen this library at runtime.
+static __thread int32_t g_binderCallerPid __attribute__((tls_model("initial-exec")));
 static BOOL g_hasInit = FALSE;
 static int g_prevHandledSignal = SIGDUMP;
 static struct sigaction g_oldSigactionList[NSIG] = {};
@@ -327,9 +333,7 @@ static bool FillDumpRequest(int signo, siginfo_t *si, void *context, bool isSigA
     }
     g_request.crashObj = (uintptr_t)pthread_getspecific(g_crashObjKey);
     g_request.crashLogConfig = g_crashLogConfig;
-    if (g_binderInfoInit) {
-        g_request.callerPid = (int32_t)(intptr_t)pthread_getspecific(g_binderInfoKey);
-    }
+    g_request.callerPid = g_binderCallerPid;
     return ret;
 }
 
@@ -520,9 +524,6 @@ static void InitThreadKey()
     if (pthread_key_create(&g_crashObjKey, NULL) == 0) {
         g_crashObjInit = true;
     }
-    if (pthread_key_create(&g_binderInfoKey, NULL) == 0) {
-        g_binderInfoInit = true;
-    }
 }
 
 static void DFX_InstallSignalHandler(void)
@@ -624,9 +625,7 @@ void DFX_ResetCrashObj(uintptr_t crashObj)
 
 void DFX_SetBinderCallerPid(pid_t callerPid)
 {
-    if (g_binderInfoInit) {
-        pthread_setspecific(g_binderInfoKey, (void*)(intptr_t)callerPid);
-    }
+    g_binderCallerPid = (int32_t)callerPid;
 }
 
 static int DFX_SetMinidump(uint32_t config)
