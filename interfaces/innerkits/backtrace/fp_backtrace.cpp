@@ -125,7 +125,9 @@ bool FpBacktraceImpl::BacktraceArkFrame(ArkStepParam &arkParam, MemoryReader& me
         return reinterpret_cast<MemoryReader*>(memoryReader)->ReadMemory(addr, val, sizeof(uintptr_t));
     };
     if (allowArkDlopen_) {
-        DfxArk::Instance().StepArkFrame(&memoryReader, readMem, &arkParam);
+        if (DfxArk::Instance().StepArkFrame(&memoryReader, readMem, &arkParam) <= 0) {
+            return false;
+        }
     } else if (stepArkFn_ == nullptr || stepArkFn_(&memoryReader, readMem, &arkParam) <= 0) {
         return false;
     }
@@ -152,7 +154,10 @@ uint32_t FpBacktraceImpl::BacktraceFromFp(void* startFp, void** pcArray, uint32_
         arkStubBegin = g_arkStubBegin.load(std::memory_order_relaxed);
         arkStubEnd = g_arkStubEnd.load(std::memory_order_relaxed);
     }
-    while (index < size) {
+    constexpr uint32_t MAX_ITERATIONS = 256; // defensive cap independent of index
+    uint32_t iterCount = 0;
+    while (index < size && iterCount < MAX_ITERATIONS) {
+        iterCount++;
         constexpr auto fpIndex = 0;
         constexpr auto pcIndex = 1;
         uintptr_t preFp = registerState[fpIndex];
