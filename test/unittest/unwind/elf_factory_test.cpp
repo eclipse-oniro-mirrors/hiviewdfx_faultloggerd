@@ -630,6 +630,30 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest023_MiniDebugInfo, TestSize.Level2)
     EXPECT_FALSE(span.DecompressBlock(tampered.entries[0], out));
     GTEST_LOG_(INFO) << "ElfFactoryTest023_MiniDebugInfo: end.";
 }
+
+/**
+ * @tc.name: ElfFactoryXzLimitTest001
+ * @tc.desc: test XzDecompress/BuildChunkIndex reject null/empty/oversized input and clear output
+ * @tc.type: FUNC
+ */
+HWTEST_F(ElfFactoryTest, ElfFactoryXzLimitTest001, TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "ElfFactoryXzLimitTest001: start.";
+    constexpr size_t overBudget = 256 * 1024 * 1024 + 1; // one byte past the mini-debuginfo budget
+    GnuDebugDataHdr hdr;
+    MiniDebugInfoFactory factory(hdr);
+    uint8_t dummy = 0;
+    std::vector<uint8_t> out(8, 0xAB); // pre-fill to prove a failed decompress clears stale bytes
+    EXPECT_FALSE(factory.XzDecompress(nullptr, 0, out));
+    EXPECT_TRUE(out.empty());
+    out.assign(8, 0xAB);
+    EXPECT_FALSE(factory.XzDecompress(&dummy, overBudget, out));
+    EXPECT_TRUE(out.empty());
+    EXPECT_TRUE(factory.BuildChunkIndex(nullptr, 0).entries.empty());
+    EXPECT_TRUE(factory.BuildChunkIndex(&dummy, 0).entries.empty());
+    EXPECT_TRUE(factory.BuildChunkIndex(&dummy, overBudget).entries.empty());
+    GTEST_LOG_(INFO) << "ElfFactoryXzLimitTest001: end.";
+}
 #endif //__x86_64__
 #endif //ENABLE_MINIDEBUGINFO
 
@@ -875,6 +899,15 @@ HWTEST_F(ElfFactoryTest, ElfFactoryTest017, TestSize.Level2)
     auto noPrevFactory = ElfFactorySelector::Select(hapMapNoPrev, getpid());
     ASSERT_NE(noPrevFactory, nullptr);
     EXPECT_EQ(hapMapNoPrev.offset, 0x1000U); // 0x1000 : offset kept as-is when prevMap is null
+
+    // prevMap offset larger than map offset: skip rebasing instead of underflowing
+    auto highPrev = std::make_shared<DfxMap>(0x7000000, 0x7001000, 0x2000, PROT_READ,
+        "/data/storage/el1/bundle/test.hap");
+    DfxMap hapMapUnder(0x7001000, 0x7002000, 0x800, PROT_READ, "/data/storage/el1/bundle/test.hap");
+    hapMapUnder.prevMap = highPrev;
+    auto underFactory = ElfFactorySelector::Select(hapMapUnder, getpid());
+    ASSERT_NE(underFactory, nullptr);
+    EXPECT_EQ(hapMapUnder.offset, 0x800U); // 0x800 : offset kept when prevMap offset would underflow
 
     DfxMap apkMap(0x7100000, 0x7101000, 0x2000, PROT_READ, "/data/app/el1/bundle/test.apk");
     apkMap.prevMap = prev;

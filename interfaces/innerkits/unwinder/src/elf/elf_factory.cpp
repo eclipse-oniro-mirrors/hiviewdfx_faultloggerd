@@ -129,12 +129,37 @@ static void XzFree(ISzAllocPtr, void *address)
     free(address);
 }
 
-// Reads one xz variable-length integer (little-endian base-128) at *pos.
+constexpr size_t MAX_MINI_DEBUGINFO_SIZE = 256 * 1024 * 1024; // 256 MiB mini-debuginfo budget
+constexpr size_t XZ_BUF_GROW_FACTOR = 2;
+
+// Grow the full-stream output toward the budget, refusing once the ceiling is
+// reached so a corrupt stream cannot drive an unbounded allocation (OOM guard).
+static bool GrowXzBuffer(std::vector<uint8_t>& out, size_t maxSize, size_t initSize)
+{
+    if (out.size() >= maxSize) {
+        return false;
+    }
+    size_t nextSize = out.empty() ? initSize : out.size() * XZ_BUF_GROW_FACTOR;
+    if (nextSize > maxSize || nextSize < out.size()) {
+        nextSize = maxSize;
+    }
+    out.resize(nextSize);
+    return true;
+}
+
+// Release the xz decoder and drop any partial output so a failed decompress
+// never leaves stale bytes in the caller's buffer.
+static bool XzDecompressFail(CXzUnpacker& state, std::vector<uint8_t>& out)
+{
+    XzUnpacker_Free(&state);
+    out.clear();
+    return false;
+}
 
 bool MiniDebugInfoFactory::XzDecompress(const uint8_t *src, size_t srcLen, std::vector<uint8_t>& out)
 {
-    if (src == nullptr || srcLen == 0) {
-        DFXLOGU("invalid .gnu_debugdata input, src is null or empty");
+    if (src == nullptr || srcLen == 0 || srcLen > MAX_MINI_DEBUGINFO_SIZE) {
+        out.clear();
         return false;
     }
     DFX_TRACE_SCOPED_DLSYM("XzDecompress");
@@ -149,24 +174,33 @@ bool MiniDebugInfoFactory::XzDecompress(const uint8_t *src, size_t srcLen, std::
     size_t dstOff = 0;
     out.resize(srcLen);
     ECoderStatus status = CODER_STATUS_NOT_FINISHED;
-    constexpr uint16_t expandFactor = 2;
     while (status == CODER_STATUS_NOT_FINISHED) {
-        out.resize(out.size() * expandFactor);
+        if (dstOff == out.size() && !GrowXzBuffer(out, MAX_MINI_DEBUGINFO_SIZE, srcLen)) {
+            DFXLOGU("XzDecompress: output exceeded mini-debuginfo budget");
+            return XzDecompressFail(state, out);
+        }
         size_t srcRemain = srcLen - srcOff;
         size_t dstRemain = out.size() - dstOff;
-        int res = XzUnpacker_Code(&state,
-                                  reinterpret_cast<Byte*>(&out[dstOff]), &dstRemain,
-                                  reinterpret_cast<const Byte*>(&src[srcOff]), &srcRemain,
-                                  true, CODER_FINISH_ANY, &status);
+        size_t prevSrcOff = srcOff;
+        size_t prevDstOff = dstOff;
+        int res = XzUnpacker_Code(&state, reinterpret_cast<Byte*>(&out[dstOff]), &dstRemain,
+            reinterpret_cast<const Byte*>(&src[srcOff]), &srcRemain, true, CODER_FINISH_ANY, &status);
         if (res != SZ_OK) {
-            XzUnpacker_Free(&state);
-            return false;
+            DFXLOGU("XzDecompress: xz coder error %{public}d", res);
+            return XzDecompressFail(state, out);
         }
         srcOff += srcRemain;
         dstOff += dstRemain;
+        // A corrupt stream can return SZ_OK without progress; abort instead of looping forever.
+        if (srcOff == prevSrcOff && dstOff == prevDstOff) {
+            DFXLOGU("XzDecompress: zero progress, corrupt stream");
+            return XzDecompressFail(state, out);
+        }
     }
     XzUnpacker_Free(&state);
     if (!XzUnpacker_IsStreamWasFinished(&state)) {
+        DFXLOGU("XzDecompress: stream not finished");
+        out.clear();
         return false;
     }
     out.resize(dstOff);
@@ -245,6 +279,41 @@ static bool ReadXzIndexHeader(const uint8_t *index, uint64_t indexSize, size_t &
     return true;
 }
 
+// Parse, validate and append one xz index record. The cumulative unpack size is
+// bounded by the mini-debuginfo budget (this also caps every single block), and
+// the padded span is checked for overflow and against the remaining stream.
+static bool AppendChunkRecord(const uint8_t *index, uint64_t indexSize, size_t &pos, size_t srcLen,
+    uint64_t &packOff, uint64_t &dstOff, uint64_t recordIdx, ChunkIndex &idx)
+{
+    uint64_t unpaddedSize = 0;
+    uint64_t unpackSize = 0;
+    if (!ReadXzVarInt(index, indexSize, pos, unpaddedSize) ||
+        !ReadXzVarInt(index, indexSize, pos, unpackSize)) {
+        DFXLOGE("Truncated xz index record");
+        return false;
+    }
+    // Unpadded size covers block header + compressed data + check; the 4-byte
+    // alignment padding belongs to the block span and is counted when advancing.
+    uint64_t padding = (4 - (unpaddedSize & 3)) & 3;
+    uint64_t paddedSize = 0;
+    if (__builtin_add_overflow(unpaddedSize, padding, &paddedSize) || unpaddedSize == 0 ||
+        unpackSize == 0 || dstOff > static_cast<uint64_t>(MAX_MINI_DEBUGINFO_SIZE) ||
+        unpackSize > static_cast<uint64_t>(MAX_MINI_DEBUGINFO_SIZE) - dstOff ||
+        paddedSize > srcLen - packOff) {
+        DFXLOGE("Invalid xz index record %{public}" PRIu64, recordIdx);
+        return false;
+    }
+    ChunkBlk blk;
+    blk.dstOff = dstOff;
+    blk.unpackSize = unpackSize;
+    blk.packOff = packOff;
+    blk.packSize = paddedSize;
+    idx.entries.push_back(blk);
+    dstOff += unpackSize;
+    packOff += paddedSize;
+    return true;
+}
+
 // Builds the chunk index straight from the xz Stream Index at the tail of the stream.
 // The index already records every block's unpadded size and uncompressed size, so this
 // needs no decompression at all. Decompressing each block just to learn its sizes would
@@ -253,7 +322,8 @@ static bool ReadXzIndexHeader(const uint8_t *index, uint64_t indexSize, size_t &
 ChunkIndex MiniDebugInfoFactory::BuildChunkIndex(const uint8_t *src, size_t srcLen)
 {
     ChunkIndex idx;
-    if (src == nullptr) {
+    if (src == nullptr || srcLen == 0 || srcLen > MAX_MINI_DEBUGINFO_SIZE) {
+        DFXLOGU("BuildChunkIndex: invalid input size");
         return idx;
     }
     uint64_t indexSize = 0;
@@ -271,35 +341,18 @@ ChunkIndex MiniDebugInfoFactory::BuildChunkIndex(const uint8_t *src, size_t srcL
     if (!ReadXzIndexHeader(index, indexSize, pos, recordCount)) {
         return idx;
     }
+    // Cap record count so a hostile index cannot drive an unbounded entry vector.
+    constexpr uint64_t MAX_XZ_INDEX_RECORDS = 4096;
+    if (recordCount > MAX_XZ_INDEX_RECORDS) {
+        DFXLOGU("BuildChunkIndex: too many index records %{public}" PRIu64, recordCount);
+        return ChunkIndex{};
+    }
     uint64_t packOff = XZ_STREAM_HEADER_SIZE;
     uint64_t dstOff = 0;
     for (uint64_t i = 0; i < recordCount; i++) {
-        uint64_t unpaddedSize = 0;
-        uint64_t unpackSize = 0;
-        if (!ReadXzVarInt(index, indexSize, pos, unpaddedSize) ||
-            !ReadXzVarInt(index, indexSize, pos, unpackSize)) {
-            DFXLOGE("Truncated xz index record");
+        if (!AppendChunkRecord(index, indexSize, pos, srcLen, packOff, dstOff, i, idx)) {
             return ChunkIndex{};
         }
-        // Unpadded size covers block header + compressed data + check, but the block is
-        // padded to a multiple of four bytes; the padding belongs to the block's span.
-        uint64_t paddedSize = unpaddedSize + ((4 - (unpaddedSize & 3)) & 3);
-        // A zero-size record would stall the resident-window walk; a record past the
-        // stream end means a corrupted index.
-        constexpr uint64_t maxBlockUnpackSize = 256 * 1024 * 1024; // 256 MiB per block upper bound
-        if (unpaddedSize == 0 || unpackSize == 0 || unpackSize > maxBlockUnpackSize ||
-            paddedSize > srcLen - packOff) {
-            DFXLOGE("Invalid xz index record %{public}" PRIu64, i);
-            return ChunkIndex{};
-        }
-        ChunkBlk blk;
-        blk.dstOff = dstOff;
-        blk.unpackSize = unpackSize;
-        blk.packOff = packOff;
-        blk.packSize = paddedSize;
-        idx.entries.push_back(blk);
-        dstOff += unpackSize;
-        packOff += paddedSize;
     }
     return idx;
 }
